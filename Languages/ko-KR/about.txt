@@ -1,0 +1,29 @@
+﻿이 프로그램은 개인 자원을 쏟아 제작되었습니다.
+ChatGPT Codex 이용.
+
+Copyright (c) 2026 OGL2 (South Korea)
+
+
+--- 배포 조건 ---
+프로그램 자체에는 「무료 사용 및 수익화 제한 소스 공개 라이선스」가 적용됩니다.
+개인·기업의 무료 사용, 수정 및 무료 재배포를 허용합니다.
+프로그램·수정본의 판매, 유료 번들 포함, 배포 관련 광고·후원 수익과
+유료 설치 대행·설정·지원·유지보수는 금지합니다.
+녹화 영상·녹음·스크린샷 결과물의 판매·유튜브 수익화 등은 허용합니다.
+판매·수익화 제한이 있는 소스 공개이며, OSI 승인 오픈소스 라이선스가 아닙니다.
+정식 조건: 실행파일 옆 LICENSE.txt / 영어 번역: LICENSE.en.txt
+
+--- 외부 구성요소 ---
+NAudio.Core / NAudio.Wasapi, ScreenRecorderLib: MIT
+Microsoft Detours, NVIDIA NVENC API 헤더: MIT
+Microsoft .NET 실행 호스트 및 .NET 포함판의 런타임: 해당 Microsoft 라이선스
+동봉 셔터음: -라일락- / 무료 소리 창고, CC BY 4.0 (WAV 변환·편집)
+외부 구성요소에는 각자의 라이선스가 적용되며, 프로그램 자체의 수익화 제한을 적용하지 않습니다.
+전체 고지·라이선스·음원 출처: THIRD-PARTY-NOTICES.md 및 licenses / sound 폴더
+
+FFmpeg/ffprobe는 공개 NoFFmpeg 배포본에 포함하지 않으며 별도로 준비합니다.
+프로그램의 다운로드 기능은 GPLv3 이상 빌드를 사용합니다.
+직접 지정한 다른 빌드는 그 빌드의 라이선스를 확인해야 합니다.
+설치·배포 안내: FFmpeg-SETUP.txt / PUBLICATION.md
+
+파일: about.txt

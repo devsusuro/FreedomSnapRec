@@ -1,0 +1,6 @@
+EXPORTS
+    SnapRecD3D12Start
+    SnapRecD3D12Stop
+    SnapRecInstallD3D12
+    SnapRecD3D12MessageHook
+    SnapRecD3D12ControlHook

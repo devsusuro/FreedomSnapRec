@@ -1,0 +1,29 @@
+﻿I put my own resources into developing this program.
+Made using ChatGPT Codex.
+
+Copyright (c) 2026 OGL2 (South Korea)
+
+
+--- Distribution policy ---
+The Project uses the Free Use and No Monetization Source License.
+Free personal/business use, modification and free redistribution are permitted.
+Do not sell or include it in paid bundles, monetize distribution through advertising
+or donations, or charge for installation, configuration, support or maintenance.
+Videos, audio recordings and screenshots may be sold or monetized, including on YouTube.
+This is source-available software with restrictions, not an OSI-approved open source license.
+Full terms: LICENSE.txt beside the executable. English translation: LICENSE.en.txt.
+
+--- Third-party components ---
+NAudio.Core / NAudio.Wasapi and ScreenRecorderLib: MIT
+Microsoft Detours and the NVIDIA NVENC API header: MIT
+Microsoft .NET executable host and runtimes in self-contained editions: their Microsoft licenses
+Bundled shutter sounds: -라일락- / Free Sound Storage, CC BY 4.0 (converted/edited WAV files)
+Each component retains its own license. The Project's monetization restrictions do not apply to them.
+Full notices, licenses and sound credits: THIRD-PARTY-NOTICES.md and the licenses / sound folders.
+
+FFmpeg/ffprobe are not included in public NoFFmpeg packages and are obtained separately.
+The built-in downloader obtains GPLv3-or-later builds.
+If you supply a different build, check that build's license.
+Installation and redistribution information: FFmpeg-SETUP.txt / PUBLICATION.md
+
+File: about.txt

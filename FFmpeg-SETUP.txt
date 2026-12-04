@@ -1,0 +1,62 @@
+FFmpeg / ffprobe 설치 안내 — NoFFmpeg 배포본
+
+목차: 1. 자동 준비 / 2. 기존 설치 사용 / 3. 출처와 라이선스
+
+이 배포본에는 FFmpeg/ffprobe 및 그 DLL을 동봉하지 않습니다.
+일반판은 .NET 9 Desktop Runtime(x64)도 별도로 필요합니다.
+.NET 포함판은 해당 .NET 런타임의 별도 설치가 필요하지 않습니다.
+
+1. 자동 준비
+FFmpeg를 찾을 수 없으면 프로그램의 'FFmpeg 준비' 창에서 다운로드 또는
+기존 경로 지정을 선택할 수 있습니다. 설정 → 사용 도구에서도 경로 지정과
+업데이트를 할 수 있습니다. 화면에 표시된 다운로드 출처와 선택한 빌드를 확인하세요.
+
+프로그램의 다운로드 기능은 BtbN의 Windows x64 GPL 빌드 중 정적/동적 빌드를
+선택합니다. 현재 구현은 FFmpeg 9.0 계열 자산 이름을 사용합니다. 배포처가
+주소나 파일 구성을 바꾸거나 네트워크 접속이 막히면 준비가 실패할 수 있습니다.
+이 안내는 특정 latest 파일의 버전·해시가 앞으로도 같다고 보장하지 않습니다.
+
+정적 빌드: 각 도구가 필요한 라이브러리를 실행파일 안에 포함합니다.
+동적(shared) 빌드: ffmpeg.exe/ffprobe.exe와 같은 배포본의 DLL들이 함께 필요합니다.
+서로 다른 배포본의 EXE/DLL을 섞지 마세요.
+
+2. 기존 설치 사용
+같은 폴더에 ffmpeg.exe, ffprobe.exe와 필요한 DLL이 준비되어 있어야 합니다.
+설정 → 사용 도구에서 그 경로를 지정합니다. 자동 준비 창의 '기존 경로 지정'도
+사용할 수 있습니다. ZIP 이름이나 과거 파일 목록만으로 실행 가능 여부를 판단하지 마세요.
+정상적으로 설정된 도구가 있다면 수동으로 tools 폴더를 만들 필요는 없습니다.
+
+3. 출처와 라이선스
+공식 안내: https://ffmpeg.org/download.html
+다운로드 배포처: https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest
+라이선스 설명: https://ffmpeg.org/legal.html
+
+다운로더가 선택하는 빌드는 GPLv3 이상입니다. 사용자가 직접 지정한 다른
+빌드는 LGPL 또는 GPL 등 그 빌드의 조건을 따릅니다. 실제 실행파일의
+'ffmpeg -version'과 'ffmpeg -L' 및 동봉 라이선스를 확인하세요.
+FFmpeg에는 프로그램 자체의 판매·수익화 제한을 적용하지 않습니다.
+FFmpeg 바이너리를 다시 배포하려면 대응 소스 등 별도 의무를 확인해야 합니다.
+고지 파일만 넣었다고 동봉 배포 준비가 끝나는 것은 아닙니다.
+동봉 배포에 관한 자세한 내용은 PUBLICATION.md를 참조하세요.
+
+FFmpeg / ffprobe setup — NoFFmpeg packages
+Contents: 1. Automatic setup / 2. Use an existing installation / 3. Sources and licenses
+
+These packages omit FFmpeg, ffprobe and their DLLs. The framework-dependent edition also requires .NET 9 Desktop Runtime (x64). The self-contained edition includes the runtime.
+
+1. Automatic setup
+If the program cannot find FFmpeg, use the setup prompt to download it or select an existing folder. Settings → Tools also lets you select a folder or update the tools. Check the download source and build shown in the dialog.
+
+The downloader offers BtbN’s Windows x64 GPL builds in static and shared variants. It currently uses FFmpeg 9.0-series asset names. Setup may fail if the provider changes its URLs or file layout, or if network access is blocked. The version and hash of a download labeled “latest” can change.
+
+A static build includes its libraries in each executable. A shared build requires ffmpeg.exe, ffprobe.exe and the matching DLLs from the same distribution. Keep those files together and use matching versions.
+
+2. Use an existing installation
+Place ffmpeg.exe, ffprobe.exe and any required DLLs in the same folder. Select it in Settings → Tools or use the existing-folder option in the initial setup prompt. A ZIP name or an old file list alone does not establish that the tools will run. If the tools are already configured and working, you do not need to create a tools folder manually.
+
+3. Sources and licenses
+Official downloads: https://ffmpeg.org/download.html
+Build provider: https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest
+License information: https://ffmpeg.org/legal.html
+
+The downloader selects GPLv3-or-later builds. An installation selected manually is subject to its own build terms, which may be LGPL or GPL. Check the actual executable with 'ffmpeg -version' and 'ffmpeg -L' and read its accompanying license. Freedom SnapRec’s restrictions on sale and monetization do not apply to FFmpeg. Redistributing FFmpeg binaries requires checking obligations such as providing corresponding source. Notices alone are insufficient. See PUBLICATION.md for distribution details.

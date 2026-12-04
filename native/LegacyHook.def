@@ -1,0 +1,6 @@
+EXPORTS
+    SnapRecStartLegacy
+    SnapRecStop
+    SnapRecLegacyMessageHook
+    SnapRecLegacySentHook
+    SnapRecLegacyWorkerControl

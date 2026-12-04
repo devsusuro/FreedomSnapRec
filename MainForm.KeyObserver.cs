@@ -1,0 +1,43 @@
+﻿using System.Runtime.InteropServices;
+namespace FreedomSnapRec;
+public sealed partial class MainForm
+{
+    const int ObservedKeyMessage=0x8032;
+    GlobalKeyObserver? keyObserver;int keyEpoch;bool keyObserverErrorShown;
+    [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int message,IntPtr w,IntPtr l);
+    bool EnsureKeyObserver()
+    {
+        if(keyObserver is not null)return true;
+        try{var handle=Handle;keyObserver=new((id,epoch)=>PostMessage(handle,ObservedKeyMessage,(IntPtr)id,(IntPtr)epoch));keyObserver.Configure([],keyEpoch);Disposed+=(_,_)=>keyObserver?.Dispose();keyObserverErrorShown=false;return true;}
+        catch(Exception error){if(!keyObserverErrorShown){keyObserverErrorShown=true;SetStatus(L.T("hotkeys.observerFailed",error.Message),forceDialog:true);}return false;}
+    }
+    void SuspendObservedKeys(){keyEpoch++;keyObserver?.Configure([],keyEpoch);if(keyObserver is not null){keyObserver.EscapeEnabled=false;keyObserver.ConfigureDrawingClear(null);}}
+    void RefreshDrawingEscape()
+    {
+        bool wanted=!preview&&!DrawingCommandsBlocked&&drawingController?.CanEscape==true;
+        bool clearWanted=!preview&&!DrawingClearCommandsBlocked&&drawingController?.CanClear==true;
+        if((wanted||clearWanted)&&keyObserver is null)EnsureKeyObserver();if(keyObserver is not null)
+        {
+            keyObserver.EscapeEnabled=wanted;GlobalKeyObserver.Binding? clear=null;
+            if(clearWanted&&!string.IsNullOrWhiteSpace(settings.DrawingClearKey)){var parsed=Native.ParseKey(settings.DrawingClearKey);clear=new(parsed.Mod,parsed.Key,-2);}
+            keyObserver.ConfigureDrawingClear(clear);
+        }
+    }
+    void HandleObservedKey(int id,int epoch)
+    {
+        if(epoch!=keyEpoch||!CanInvokeGlobalShortcut(id)||IsDisposed)return;
+        if(id==-1){if(!DrawingCommandsBlocked&&drawingController?.CanEscape==true){drawingController.Toolbar.ValuePopup?.Close();drawingController.Select(DrawingTool.Pointer);RefreshDrawingEscape();}return;}
+        if(id==-2)
+        {
+            if(drawingController?.CanClear==true&&!DrawingClearCommandsBlocked)
+            {
+                var parsed=Native.ParseKey(settings.DrawingClearKey);Keys key=(Keys)parsed.Key;
+                if((parsed.Mod&1)!=0)key|=Keys.Alt;if((parsed.Mod&2)!=0)key|=Keys.Control;if((parsed.Mod&4)!=0)key|=Keys.Shift;
+                drawingController.HandleHistoryKey(key);
+            }
+            return;
+        }
+        if(!settings.AllowOverlappingHotkeys&&!settings.PassGlobalHotkeys)return;
+        var message=Message.Create(Handle,0x312,(IntPtr)id,IntPtr.Zero);WndProc(ref message);
+    }
+}

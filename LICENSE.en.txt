@@ -1,0 +1,82 @@
+﻿FreedomSnapRec Free Use and No Monetization Source License
+Version 1.1 — 2026-11-21
+Copyright (c) 2026 OGL2.
+
+This is an English translation of LICENSE.txt. The Korean text controls if
+interpretations differ. This is a source-available license with restrictions,
+not an OSI-approved open source license and not the MIT or GPL license.
+
+1. Scope and licensors
+The Project means FreedomSnapRec's own source and executable code, original
+documentation, icons, translations, modifications and portions covered by this
+license. A licensor is a party authorized to grant rights in the relevant part.
+Each licensor grants only rights that party is entitled to grant. Third-party
+components are governed by section 8.
+
+2. Free use, modification and redistribution
+Individuals, businesses and organizations may use, copy, study, build and
+modify the Project without charge, including for business activities. Original
+and modified versions may be redistributed free of charge in source or binary
+form subject to all these conditions. Redistributors must retain the same
+restrictions for their modifications. This license does not itself require
+publication of modified source; any source that is provided remains subject
+to these conditions.
+
+3. No sale or inclusion in paid offerings
+Do not sell the Project, modifications, source or portions, or charge for
+access, usage rights or subscriptions. Do not include them in paid software,
+installers, bundles or services, including as a component with no separate
+itemized price. This does not restrict independent rights in other software.
+
+4. No distribution advertising, donations or paid services
+Do not obtain advertising revenue or solicit or receive sponsorships or
+donations in connection with providing or distributing the Project or its
+modifications. This includes monetized download intermediaries, advertising
+combined with installation/distribution, and distribution-related fundraising.
+Do not charge for installation, configuration, technical support or maintenance
+of the Project or its modifications, including within a paid support contract
+or service bundle. Free internal business use is permitted. Ordinary employee
+wages for internal work are not themselves redistribution or installation fees.
+
+5. Video, audio and screenshot output exception
+Sections 3 and 4 do not restrict videos, audio recordings, screenshots or other
+output created by users. Selling recordings, YouTube advertising revenue, donations
+associated with videos, and business, broadcasting, educational or other
+income-producing use of recordings are permitted. This grants no separate
+rights in third-party content, trademarks, personal data or other material
+included in the recordings.
+
+6. Preserve notices and identify modifications
+Redistributions of source, binaries and modifications must include this
+license, existing copyright notices, THIRD-PARTY-NOTICES.md and required
+third-party licenses. Do not remove or misrepresent those notices. Identify
+modified versions so that they are not mistaken for official original releases.
+No endorsement by licensors, contributors or third-party suppliers is granted.
+
+7. Retain restrictions
+Do not remove sections 3, 4 or 6 as applicable to the Project, or relicense
+modifications or portions under conflicting terms. Uses requiring separate
+permission require advance permission from all relevant parties authorized
+to grant it. Rights independently granted by applicable law are not excluded.
+
+8. Independently licensed third-party components
+FFmpeg/ffprobe, NAudio, ScreenRecorderLib and other third-party components keep
+their original licenses. This license's sale, advertising, donation and service
+restrictions do not apply to those components themselves and do not restrict
+their independent use, modification or redistribution under their own licenses.
+When redistributing them with the Project, satisfy the Project's conditions and
+each third-party license separately. Publishing the Project source alone does
+not satisfy third-party obligations such as providing FFmpeg corresponding
+source. See THIRD-PARTY-NOTICES.md.
+
+9. No warranty; limitation of liability
+To the extent permitted by law, the Project is provided AS IS without express
+or implied warranties, including merchantability, fitness for a particular
+purpose, non-infringement, recording success or recovery, preservation of frames
+or synchronization. To the extent permitted by law, licensors and contributors
+are not liable for damages arising from use, modification or distribution.
+
+10. Breach
+Uses violating these conditions are not licensed. Any provision conflicting
+with mandatory law applies only to the extent legally permitted; the remaining
+provisions remain effective to the extent possible.
