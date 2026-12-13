@@ -84,7 +84,7 @@ internal static class AudioToggleTests
         })));
         Check("Unsigned PCM8 mute is midpoint silence / original input not mutated",()=>Pump(Task.Run(async()=>
         {
-            var settings=Config("pcm8");settings.AudioCompressionTiming="After";Directory.CreateDirectory(settings.OutputFolder);
+            var settings=Config("pcm8");await X265Availability.ForRecording(settings);settings.AudioCompressionTiming="After";Directory.CreateDirectory(settings.OutputFolder);
             using var audio=new AudioCaptureSession(settings,Path.Combine(settings.OutputFolder,"rec"),[new WaveFormat(48000,8,1)],honorInputStates:true);
             audio.Start();audio.SetInputEnabled(false,true);audio.SetInputEnabled(false,false);
             await Task.Delay(5);
@@ -96,7 +96,7 @@ internal static class AudioToggleTests
         })));
         Check("A late input cannot overwrite a file occupying its WAV path",()=>Pump(Task.Run(async()=>
         {
-            var settings=Config("late-collision");settings.AudioCompressionTiming="After";Directory.CreateDirectory(settings.OutputFolder);
+            var settings=Config("late-collision");await X265Availability.ForRecording(settings);settings.AudioCompressionTiming="After";Directory.CreateDirectory(settings.OutputFolder);
             string prefix=Path.Combine(settings.OutputFolder,"rec");
             using var audio=new AudioCaptureSession(settings,prefix,Formats,honorInputStates:true);
             audio.Start();

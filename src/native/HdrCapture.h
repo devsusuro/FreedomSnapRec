@@ -16,7 +16,8 @@ struct HdrCapture {
     CaptureResumeTime resume;
     RECT area{},monitorRect{};HMONITOR monitor=nullptr;bool dxgi=false,apartment=false,allowSdr=false,moved=false;
     HWND window=nullptr;bool clientOnly=false;
-    winrt::Windows::Graphics::SizeInt32 poolSize{};
+    winrt::Windows::Graphics::SizeInt32 poolSize{},initialPoolSize{};
+    WindowCaptureLayout layout;
     DXGI_MODE_ROTATION rotation=DXGI_MODE_ROTATION_IDENTITY;DXGI_OUTPUT_DESC1 outputInfo{};
     com_ptr<IDXGIOutput6> output;com_ptr<ID3D11Device> device;com_ptr<ID3D11DeviceContext> context;
     com_ptr<IDXGIOutputDuplication> duplication;com_ptr<ID3D11Texture2D> staging,latest;
@@ -53,10 +54,13 @@ struct HdrCapture {
         if(dxgi){stage=104;DXGI_FORMAT formats[]={DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_B8G8R8A8_UNORM};check_hresult(output->DuplicateOutput1(device.get(),0,2,formats,duplication.put()));DXGI_OUTDUPL_DESC desc{};duplication->GetDesc(&desc);rotation=desc.Rotation;}
         else{
             stage=105;GraphicsCaptureItem item{nullptr};auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
+            if(window)layout.begin(window,clientOnly);
             if(window)check_hresult(interop->CreateForWindow(window,guid_of<GraphicsCaptureItem>(),put_abi(item)));
             else check_hresult(interop->CreateForMonitor(monitor,guid_of<GraphicsCaptureItem>(),put_abi(item)));
             com_ptr<IInspectable> inspectable;check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(),inspectable.put()));winDevice=inspectable.as<IDirect3DDevice>();
-            poolSize=item.Size();
+            initialPoolSize=poolSize=item.Size();
+            if(window)initialPoolSize=poolSize=layout.extent(clientOnly?layout.clientBounds(window):RECT{},area,poolSize);
+            
             stage=106;pool=Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,DirectXPixelFormat::R16G16B16A16Float,2,poolSize);stage=107;session=pool.CreateCaptureSession(item);session.IsCursorCaptureEnabled(cursor);stage=108;session.StartCapture();
         }
     }
@@ -132,15 +136,14 @@ struct HdrCapture {
         }
         context->Unmap(staging.get(),0);
     }
-    bool windowCrop(winrt::Windows::Graphics::SizeInt32 size,RECT& content){
+    bool windowCrop(winrt::Windows::Graphics::SizeInt32 size,RECT& content,ID3D11Texture2D* texture){
         content={0,0,size.Width,size.Height};
         if(!clientOnly)return size.Width>0&&size.Height>0;
-        RECT frame{},client{};POINT origin{};
-        if((FAILED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame)))&&!GetWindowRect(window,&frame))||
-            !CaptureClientBounds(window,&client,&origin))return false;
-        content.left=max(0L,origin.x-frame.left);content.top=max(0L,origin.y-frame.top);
-        content.right=min(content.right,origin.x-frame.left+client.right-client.left);
-        content.bottom=min(content.bottom,origin.y-frame.top+client.bottom-client.top);
+        auto client=layout.frameBounds(window,size);
+        layout.observe(client,area,size,texture);
+        content.left=max(0L,client.left);content.top=max(0L,client.top);
+        content.right=min(content.right,client.right);
+        content.bottom=min(content.bottom,client.bottom);
         return content.right>content.left&&content.bottom>content.top;
     }
     void cache(ID3D11Texture2D* texture){D3D11_TEXTURE2D_DESC d{};texture->GetDesc(&d);if(d.Format!=DXGI_FORMAT_R16G16B16A16_FLOAT)throw hresult_error(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));D3D11_TEXTURE2D_DESC old{};if(latest)latest->GetDesc(&old);if(!latest||old.Width!=d.Width||old.Height!=d.Height){latest=nullptr;d.Usage=D3D11_USAGE_DEFAULT;d.CPUAccessFlags=d.BindFlags=d.MiscFlags=0;check_hresult(device->CreateTexture2D(&d,nullptr,latest.put()));}context->CopyResource(latest.get(),texture);}
@@ -173,14 +176,16 @@ struct HdrCapture {
             try{if(info.LastPresentTime.QuadPart!=0){if(info.LastPresentTime.QuadPart>=resume.qpc){cache(resource.as<ID3D11Texture2D>().get());copy(latest.get(),dest);observeCursor(dest,info.LastPresentTime.QuadPart);moved=false;result=1;}}else if(moved&&latest){copy(latest.get(),dest);moved=false;result=1;}}
             catch(...){duplication->ReleaseFrame();throw;}check_hresult(duplication->ReleaseFrame());return result;
         }
+        if(window&&layout.refresh(*this,clientOnly,area,DirectXPixelFormat::R16G16B16A16Float,[](auto&){}))return 0;
         auto frame=pool.TryGetNextFrame();if(!frame){if(moved&&latest){copy(latest.get(),dest);moved=false;return 1;}return 0;}
         if(frame.SystemRelativeTime().count()<resume.wgc){frame.Close();return 0;}
         auto size=frame.ContentSize();int result=0;
         try{
             if(!window&&(size.Width!=monitorRect.right-monitorRect.left||size.Height!=monitorRect.bottom-monitorRect.top))throw hresult_error(DXGI_ERROR_ACCESS_LOST);
             RECT content{};
-            if(!window||windowCrop(size,content)){
-                com_ptr<ID3D11Texture2D> texture;check_hresult(frame.Surface().as<IDirect3DDxgiInterfaceAccess>()->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
+            com_ptr<ID3D11Texture2D> texture;
+            check_hresult(frame.Surface().as<IDirect3DDxgiInterfaceAccess>()->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
+            if(!window||((!layout.burst||(size.Width<=poolSize.Width&&size.Height<=poolSize.Height))&&windowCrop(size,content,texture.get()))){
                 if(window){
                     copy(texture.get(),dest,&content);
                     hasWindowFrame=true;
@@ -192,6 +197,7 @@ struct HdrCapture {
             }
         }catch(...){frame.Close();throw;}
         frame.Close();
+        if(window&&size.Width>0&&size.Height>0)size=layout.targetSize(size,initialPoolSize,poolSize);
         if(window&&size.Width>0&&size.Height>0&&(size.Width!=poolSize.Width||size.Height!=poolSize.Height)){
             pool.Recreate(winDevice,DirectXPixelFormat::R16G16B16A16Float,2,size);poolSize=size;
         }

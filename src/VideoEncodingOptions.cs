@@ -1,6 +1,28 @@
 namespace FreedomSnapRec;
 internal static class VideoEncodingOptions
 {
+    internal static async Task<string?> CheckAutomaticConversion(Settings s,bool inspectH264=false)
+    {
+        if(s.EncodingMode!="Automatic"||s.Codec=="AV1"||s.KeyframeInterval<=0 && s.Codec is ("H264" or "HEVC"))return null;
+        using var tools=ToolPaths.Use(s);var size=RecordingPadding.EncodedSize(s.Area.Size);
+        var args=new List<string>{"-hide_banner","-nostdin","-f","lavfi","-i",$"testsrc2=s={size.Width}x{size.Height}:r={s.Fps}","-frames:v","3","-an"};
+        var options=Build(s);args.AddRange(options);
+        bool required=H264AdvancedOptions.Explicit(s);
+        bool trace=required || inspectH264 && s.Codec=="H264";
+        if(trace)args.AddRange(["-bsf:v","trace_headers"]);
+        args.AddRange(["-f","null","-"]);
+        var result=await RecordingSession.RunFfmpeg(args,20).ConfigureAwait(false);
+        // Optional SPS inspection must not prevent recording with a minimal FFmpeg build.
+        if(result.Code!=0 && trace && !required)
+        {
+            await CheckAutomaticConversion(s).ConfigureAwait(false);
+            // null means not requested. Empty means optional tracing already failed.
+            return string.Empty;
+        }
+        if(result.Code!=0)throw new InvalidOperationException(L.T("encoder.initializeError",options[options.IndexOf("-c:v")+1])+result.Log);
+        if(required)H264AdvancedOptions.Verify(s,result.Log);
+        return trace?result.Log:null;
+    }
     internal static List<string> Build(Settings settings)
     {
         if(LosslessOptions.IsLossless(settings.Codec))throw new InvalidOperationException(L.T("lossless.required"));
@@ -21,6 +43,8 @@ internal static class VideoEncodingOptions
         }
         KeyframeOptions.Add(args,settings);
         if(settings.Container!="avi")args.AddRange(new[]{"-fps_mode","passthrough"});
+        // Preserve the millisecond PTS of adjacent frames in the intermediate Matroska file.
+        if(!settings.FixedFps && VfrVideoTiming.Supports(settings.Container))args.AddRange(["-enc_time_base:v","1:1000"]);
         return Av1AdvancedOptions.Apply(H265AdvancedOptions.Apply(H264AdvancedOptions.Apply(args,settings),settings),settings);
     }
 }

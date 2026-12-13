@@ -53,7 +53,7 @@ public sealed class RecordingSession : IRecordingSession, IAudioInputControl, IA
     {
         if(Active||Finalizing) return;
         if(LosslessOptions.IsLossless(settings.Codec)&&settings.Mode!="소리만"&&settings.CaptureTarget!="Audio")throw new InvalidOperationException(L.T("lossless.required"));
-        ToolPaths.EnsureAvailable(settings);AudioEncodingOptions.Validate(settings);
+        ToolPaths.EnsureAvailable(settings);X265Availability.CheckAudioStart(settings);X265Availability.Ensure(settings);AudioEncodingOptions.Validate(settings);
         if(settings.AudioCodec=="MP3" && settings.SampleRate<32000 && settings.Bitrate>160)throw new InvalidOperationException(L.T("ui.124"));
         if(settings.Mode!="화면만"&&!settings.SystemAudio&&!settings.Microphone)throw new InvalidOperationException(L.T("ui.125"));
         bool window=settings.CaptureTarget=="Window"&&settings.Mode!="소리만";

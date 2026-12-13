@@ -248,10 +248,11 @@ internal sealed class DesktopFrameSource:DirectRecordingSession.IFrameSource,Dir
         }
         return result.ToArray();
     }
-    public int Read(byte[] pixels)=>ReadCore(pixels,false);
+    public int Read(byte[] pixels)=>ReadCore(pixels,false,false);
+    internal bool HasMultipleParts=>parts.Count>1;
     // Only the recorder guarantees that a returned raw buffer has not been edited.
-    internal int ReadRecordingBuffer(byte[] pixels)=>ReadCore(pixels,true);
-    int ReadCore(byte[] pixels,bool retainCanvas)
+    internal int ReadRecordingBuffer(byte[] pixels,bool retainCanvas=true)=>ReadCore(pixels,retainCanvas,true);
+    int ReadCore(byte[] pixels,bool retainCanvas,bool recording)
     {
         ObjectDisposedException.ThrowIf(disposed,this);if(pixels.Length<checked(area.Width*area.Height*4))throw new ArgumentException(nameof(pixels));
         emittedLayout=false;WaitingForLostTiles=false;
@@ -280,6 +281,11 @@ internal sealed class DesktopFrameSource:DirectRecordingSession.IFrameSource,Dir
             return 0;
         }
         bool changed=false;bool isolate=hasPriorCanvas&&parts.Count>1;
+        // Start the tiles together. A slow monitor gets part of a frame interval,
+        // shared by all workers. Never multiply the wait by the number of monitors.
+        bool paired=recording&&HasMultipleParts&&(settings.FixedFps||settings.Container=="avi");
+        bool retriedHandoff=false;
+        long deadline=paired?Environment.TickCount64+Math.Clamp(500/settings.Fps,1,16):0;
         foreach(var part in parts)
         {
             if(!TryOpen(part,now))continue;
@@ -295,7 +301,24 @@ internal sealed class DesktopFrameSource:DirectRecordingSession.IFrameSource,Dir
             int result;
             byte[]? work;
             DesktopTilePointer? nextPointer;
-            try{result=part.Source.TakeRead(parts.Count==1?-1:part.StartedRead?1:0,out work,out nextPointer);}
+            int wait=parts.Count==1?-1:paired?(int)Math.Max(0,deadline-Environment.TickCount64):part.StartedRead?1:0;
+            try
+            {
+                result=part.Source.TakeRead(wait,out work,out nextPointer);
+                // A timeout and the worker publishing its buffer can coincide.
+                // Yield outside the worker lock. Only one tile per canvas gets
+                // this bounded retry, and no new driver read is requested.
+                if(paired&&work is null&&!retriedHandoff)
+                {
+                    retriedHandoff=true;
+                    long handoffStart=System.Diagnostics.Stopwatch.GetTimestamp();
+                    do
+                    {
+                        Thread.Yield();
+                        result=part.Source.TakeRead(0,out work,out nextPointer);
+                    }while(work is null&&System.Diagnostics.Stopwatch.GetElapsedTime(handoffStart).TotalMicroseconds<120);
+                }
+            }
             catch(Exception e) when(isolate&&DisplayCaptureRecovery.IsCaptureLost(e)){Lost(part);continue;}
             if(isolate&&DisplayCaptureRecovery.IsCaptureLost(result)){Lost(part);continue;}
             if(result<0)return result;
@@ -308,7 +331,8 @@ internal sealed class DesktopFrameSource:DirectRecordingSession.IFrameSource,Dir
             if(sharedPointer&&result is (1 or 2)&&nextPointer is {} sample)AcceptPointer(part.Tile.Monitor,sample);
             // Pipeline a driver read that took more than one polling interval.
             // The previous accepted pixels must survive a pause rollback.
-            if(parts.Count>1&&!part.StartedRead&&work is not null)
+            // Fixed-rate reads start the next pair together after a late completion.
+            if(!paired&&parts.Count>1&&!part.StartedRead&&work is not null)
                 part.Source.BeginRead(part.WorkBuffer(keepPrevious:true),sharedPointer,!part.Ready,part.Tile.Content);
         }
         if(dirty||!retainCanvas||(changed&&overlappingTiles))lastCanvas=otherCanvas=default;

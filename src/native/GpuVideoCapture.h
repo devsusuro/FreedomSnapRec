@@ -3,12 +3,14 @@ struct GpuCaptureEvent {HANDLE handle=CreateEventW(nullptr,FALSE,FALSE,nullptr);
 struct GpuVideoCapture {
     std::shared_ptr<GpuCaptureEvent> frameReady=std::make_shared<GpuCaptureEvent>();event_token frameToken{};
     com_ptr<ID3D11Device> device;com_ptr<ID3D11DeviceContext> context;com_ptr<ID3D11Texture2D> latest,candidate;
-    IDirect3DDevice winDevice{nullptr};winrt::Windows::Graphics::SizeInt32 poolSize{};Direct3D11CaptureFramePool pool{nullptr};GraphicsCaptureSession session{nullptr};
+    IDirect3DDevice winDevice{nullptr};winrt::Windows::Graphics::SizeInt32 poolSize{},initialPoolSize{};
+    WindowCaptureLayout layout;Direct3D11CaptureFramePool pool{nullptr};GraphicsCaptureSession session{nullptr};
     com_ptr<IDXGIOutputDuplication> duplication;com_ptr<IDXGIOutput6> output;
     RECT area{},monitorRect{};HMONITOR monitor=nullptr;HWND window=nullptr;bool hdr=false,client=false,apartment=false,dxgi=false,moved=true,allowSdr=false,hasCandidate=false;long long nextCheck=0;
     CaptureResumeTime resume;
     bool separatePointer=true,latestHasPointer=false;
     DesktopCursorDetector cursorDetector;
+    RECT candidateClient{},latestClient{};
     DesktopCursorInk candidateInk,latestInk;
     com_ptr<ID3D11Texture2D> cursorStaging;
     std::vector<unsigned char> fringePixels;
@@ -60,7 +62,10 @@ struct GpuVideoCapture {
         // Restrict the first GPU-memory path to capture and encode on the same adapter.
         if(!output)throw hresult_error(DXGI_ERROR_UNSUPPORTED);checkOutput();
         if(dxgi){if(hdr){DXGI_FORMAT formats[]={DXGI_FORMAT_R16G16B16A16_FLOAT,DXGI_FORMAT_B8G8R8A8_UNORM};check_hresult(output->DuplicateOutput1(device.get(),0,2,formats,duplication.put()));}else check_hresult(output.as<IDXGIOutput1>()->DuplicateOutput(device.get(),duplication.put()));}
-        else{GraphicsCaptureItem item{nullptr};auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();if(window)check_hresult(interop->CreateForWindow(window,guid_of<GraphicsCaptureItem>(),put_abi(item)));else check_hresult(interop->CreateForMonitor(monitor,guid_of<GraphicsCaptureItem>(),put_abi(item)));com_ptr<IInspectable> inspectable;check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(),inspectable.put()));winDevice=inspectable.as<IDirect3DDevice>();poolSize=item.Size();pool=Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,hdr?DirectXPixelFormat::R16G16B16A16Float:DirectXPixelFormat::B8G8R8A8UIntNormalized,2,poolSize);frameToken=pool.FrameArrived([ready=frameReady](auto const&,auto const&){SetEvent(ready->handle);});session=pool.CreateCaptureSession(item);session.IsCursorCaptureEnabled(false);session.StartCapture();}
+        else{GraphicsCaptureItem item{nullptr};auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();if(window)layout.begin(window,client);
+            if(window)check_hresult(interop->CreateForWindow(window,guid_of<GraphicsCaptureItem>(),put_abi(item)));else check_hresult(interop->CreateForMonitor(monitor,guid_of<GraphicsCaptureItem>(),put_abi(item)));com_ptr<IInspectable> inspectable;check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(),inspectable.put()));winDevice=inspectable.as<IDirect3DDevice>();initialPoolSize=poolSize=item.Size();
+            if(window)initialPoolSize=poolSize=layout.extent(client?layout.clientBounds(window):RECT{},area,poolSize);
+            pool=Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,hdr?DirectXPixelFormat::R16G16B16A16Float:DirectXPixelFormat::B8G8R8A8UIntNormalized,2,poolSize);frameToken=pool.FrameArrived([ready=frameReady](auto const&,auto const&){SetEvent(ready->handle);});session=pool.CreateCaptureSession(item);session.IsCursorCaptureEnabled(false);session.StartCapture();}
     }
     void checkOutput(){DXGI_OUTPUT_DESC1 info{};check_hresult(output->GetDesc1(&info));MONITORINFO mi{sizeof(mi)};if(!info.AttachedToDesktop||info.Rotation!=DXGI_MODE_ROTATION_IDENTITY||!GetMonitorInfo(monitor,&mi)||memcmp(&mi.rcMonitor,&monitorRect,sizeof(RECT)))throw hresult_error(DXGI_ERROR_ACCESS_LOST);if(hdr&&!allowSdr&&info.ColorSpace!=DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)throw hresult_error(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));}
     void discardBefore(long long timestamp,bool keepPrevious){
@@ -79,6 +84,14 @@ struct GpuVideoCapture {
             d.Width=(std::min)(d.Width,static_cast<UINT>(content->Width));
             d.Height=(std::min)(d.Height,static_cast<UINT>(content->Height));
         }
+        // Keep the original coordinates for restore(), but omit pixels beyond
+        // the right and bottom of the fixed recording canvas. Never cap the pool.
+        if(window&&content){
+            LONG x=client?(std::max)(0L,candidateClient.left):0L;
+            LONG y=client?(std::max)(0L,candidateClient.top):0L;
+            d.Width=(std::min)(d.Width,UINT(x)+UINT(area.right-area.left));
+            d.Height=(std::min)(d.Height,UINT(y)+UINT(area.bottom-area.top));
+        }
         D3D11_TEXTURE2D_DESC old{};
         if(candidate)candidate->GetDesc(&old);
         if(!candidate||old.Width!=d.Width||old.Height!=d.Height){
@@ -96,7 +109,7 @@ struct GpuVideoCapture {
         hasCandidate=true;
     }
     void accept(){
-        if(hasCandidate){std::swap(latest,candidate);latestInk=std::move(candidateInk);updateCursorOverlap();hasCandidate=false;}
+        if(hasCandidate){std::swap(latest,candidate);latestClient=candidateClient;latestInk=std::move(candidateInk);updateCursorOverlap();hasCandidate=false;}
     }
     bool compositeCursor()const{return !dxgi||!latest||!latestHasPointer;}
     int desktopFrame(ID3D11Texture2D* texture,const DXGI_OUTDUPL_FRAME_INFO& info){
@@ -125,16 +138,34 @@ struct GpuVideoCapture {
         if(GetTickCount64()>=nextCheck){checkOutput();nextCheck=GetTickCount64()+500;}if(window&&IsIconic(window))return 0;
         if(dxgi){if(!latest||!separatePointer)cursorDetector.beginDesktopRead();else cursorDetector.beforeTime=0;
             DXGI_OUTDUPL_FRAME_INFO info{};com_ptr<IDXGIResource> resource;HRESULT hr=duplication->AcquireNextFrame(0,&info,resource.put());if(hr==DXGI_ERROR_WAIT_TIMEOUT)return moved&&latest?1:0;check_hresult(hr);int result=0;try{com_ptr<ID3D11Texture2D> texture;if(info.LastPresentTime.QuadPart)texture=resource.as<ID3D11Texture2D>();result=desktopFrame(texture.get(),info);}catch(...){duplication->ReleaseFrame();throw;}check_hresult(duplication->ReleaseFrame());return result;}
+        if(window&&layout.refresh(*this,client,area,hdr?DirectXPixelFormat::R16G16B16A16Float:DirectXPixelFormat::B8G8R8A8UIntNormalized,[&](auto& replacement){
+            auto token=replacement.FrameArrived([ready=frameReady](auto const&,auto const&){SetEvent(ready->handle);});
+            pool.FrameArrived(frameToken);
+            frameToken=token;
+        }))return 0;
         auto frame=pool.TryGetNextFrame();if(!frame)return moved&&latest?1:0;
         if(frame.SystemRelativeTime().count()<resume.wgc){frame.Close();return 0;}
         auto size=frame.ContentSize();
         if(size.Width<=0||size.Height<=0){frame.Close();return 0;}
+        if(window&&layout.burst&&(size.Width>poolSize.Width||size.Height>poolSize.Height)){
+            frame.Close();
+            size=layout.targetSize(size,initialPoolSize,poolSize);
+            pool.Recreate(winDevice,hdr?DirectXPixelFormat::R16G16B16A16Float:DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
+            poolSize=size;
+            return 0;
+        }
         try{
             com_ptr<ID3D11Texture2D> texture;
             check_hresult(frame.Surface().as<IDirect3DDxgiInterfaceAccess>()->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
+            if(window&&client){
+                candidateClient=layout.frameBounds(window,size);
+                if(IsRectEmpty(&candidateClient)){frame.Close();return 0;}
+                layout.observe(candidateClient,area,size,texture.get());
+            }
             cache(texture.get(),&size);
         }catch(...){frame.Close();throw;}
         frame.Close();
+        if(window)size=layout.targetSize(size,initialPoolSize,poolSize);
         if(size.Width!=poolSize.Width||size.Height!=poolSize.Height){
             pool.Recreate(winDevice,hdr?DirectXPixelFormat::R16G16B16A16Float:DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
             poolSize=size;
@@ -152,11 +183,9 @@ struct GpuVideoCapture {
         LONG x=window?0:area.left-monitorRect.left;
         LONG y=window?0:area.top-monitorRect.top;
         if(window&&client){
-            RECT frame{},inside{};POINT origin{};
-            if((FAILED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame)))&&!GetWindowRect(window,&frame))||
-                !CaptureClientBounds(window,&inside,&origin))throw hresult_error(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
-            x=origin.x-frame.left;y=origin.y-frame.top;
-            w=(std::min)(w,inside.right);h=(std::min)(h,inside.bottom);
+            // Use the geometry from this texture, including during a session switch.
+            x=latestClient.left;y=latestClient.top;
+            w=(std::min)(w,latestClient.right-x);h=(std::min)(h,latestClient.bottom-y);
         }
         RECT requested{x,y,x+w,y+h},available{0,0,static_cast<LONG>(source.Width),static_cast<LONG>(source.Height)},copy{};
         BOOL visible=IntersectRect(&copy,&requested,&available);

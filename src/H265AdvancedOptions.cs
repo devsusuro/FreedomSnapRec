@@ -18,7 +18,24 @@ internal static class H265AdvancedOptions
     static void Set(List<string> args,string key,string value){int index=args.IndexOf(key);if(index<0){args.AddRange([key,value]);return;}args[index+1]=value;for(int i=args.Count-2;i>index;i--)if(args[i]==key)args.RemoveRange(i,2);}
     internal static List<string> Apply(List<string> args,Settings s)
     {
-        if(!Explicit(s))return args;int encoder=args.IndexOf("-c:v");if(encoder<0||args[encoder+1]=="copy")return args;
+        int encoder=args.IndexOf("-c:v");
+        if(encoder<0||args[encoder+1]=="copy")return args;
+        if(args[encoder+1]=="libkvazaar")
+        {
+            // Kvazaar requires multiples of eight. The HEVC conformance window
+            // restores the usual even display size in both recording paths.
+            var size=RecordingPadding.EncodedSize(s.Area.Size);
+            int right=(-size.Width)&7,bottom=(-size.Height)&7;
+            if(right!=0||bottom!=0)
+            {
+                const string pad="pad=ceil(iw/8)*8:ceil(ih/8)*8:0:0:black";
+                int filter=args.IndexOf("-vf");
+                if(filter<0)args.AddRange(["-vf",pad]);
+                else args[filter+1]=pad+","+args[filter+1];
+                args.AddRange(["-bsf:v",$"hevc_metadata=crop_right={right}:crop_bottom={bottom}"]);
+            }
+        }
+        if(!Explicit(s))return args;
         string chroma=EffectiveChroma(s);
         bool tenBit=EffectiveDepth(s)==10;
         if(H265SoftwareOptions.UsesX265(s))Set(args,"-pix_fmt","yuv"+chroma+"p"+(tenBit?"10le":""));

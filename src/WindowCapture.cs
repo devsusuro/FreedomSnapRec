@@ -9,19 +9,26 @@ internal static class WindowCapture
     [DllImport("user32.dll")]internal static extern IntPtr GetForegroundWindow();
     internal static int ProcessId(IntPtr window){GetWindowThreadProcessId(window,out uint id);return (int)id;}
     [DllImport("user32.dll")]static extern bool GetClientRect(IntPtr handle,out Rect rect);
-    [DllImport("user32.dll")]static extern bool ClientToScreen(IntPtr handle,ref Point point);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr handle,StringBuilder name,int capacity);
+    [DllImport("user32.dll",SetLastError=true)]static extern int MapWindowPoints(IntPtr from,IntPtr to,ref Rect corners,uint count);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern unsafe int GetClassName(IntPtr handle,char* name,int capacity);
+    static unsafe bool IsExplorerWindow(IntPtr handle)
+    {
+        char* name=stackalloc char[32];
+        int count=GetClassName(handle,name,32);
+        var value=new ReadOnlySpan<char>(name,count);
+        return value.SequenceEqual("CabinetWClass")||value.SequenceEqual("ExploreWClass");
+    }
     [StructLayout(LayoutKind.Sequential)]struct TitleBarInfo{public int Size;public Rect Bounds;[MarshalAs(UnmanagedType.ByValArray,SizeConst=6)]public uint[] State;}
     [DllImport("user32.dll")]static extern bool GetTitleBarInfo(IntPtr handle,ref TitleBarInfo info);
     internal static bool TryClientBounds(IntPtr handle,out Rectangle bounds)
     {
         bounds=Rectangle.Empty;if(!TryBounds(handle,out _)||!GetClientRect(handle,out var rect))return false;
-        var origin=new Point(rect.Left,rect.Top);if(!ClientToScreen(handle,ref origin))return false;
-        bounds=new Rectangle(origin,new Size(rect.Right-rect.Left,rect.Bottom-rect.Top));
+        // Map the rectangle as two points. The client origin can be its physical right edge.
+        if(MapWindowPoints(handle,IntPtr.Zero,ref rect,2)==0&&Marshal.GetLastPInvokeError()!=0)return false;
+        bounds=Rectangle.FromLTRB(rect.Left,rect.Top,rect.Right,rect.Bottom);
         // Explorer extends its client into the caption. Use the reported caption
         // bounds, not a fixed pixel height; ordinary windows keep their client rect.
-        var name=new StringBuilder(32);GetClassName(handle,name,name.Capacity);
-        if(name.ToString() is "CabinetWClass" or "ExploreWClass")
+        if(IsExplorerWindow(handle))
         {
             var title=new TitleBarInfo{Size=Marshal.SizeOf<TitleBarInfo>(),State=new uint[6]};
             if(GetTitleBarInfo(handle,ref title)&&(title.State[0]&0x8000)==0&&title.Bounds.Bottom>title.Bounds.Top&&title.Bounds.Right>bounds.Left&&title.Bounds.Left<bounds.Right&&title.Bounds.Bottom>bounds.Top&&title.Bounds.Bottom<bounds.Bottom)

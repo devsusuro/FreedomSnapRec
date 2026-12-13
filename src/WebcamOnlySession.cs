@@ -27,6 +27,7 @@ internal sealed class WebcamOnlySession:IRecordingSession,IAudioInputControl,IAu
         if(!ContainerCodecPolicy.Formats.Contains(settings.Container))
             throw new InvalidOperationException(L.T("format.codecMismatch"));
         AudioEncodingOptions.Validate(settings);
+        await X265Availability.PrepareAudio(settings).ConfigureAwait(false);
         try
         {
             var prepared=await WebcamRecording.PrepareAsync(settings,cameraFactory,token).ConfigureAwait(false);

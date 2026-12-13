@@ -1,4 +1,5 @@
 #include "LegacyCapture.h"
+#include "PhysicalClientRect.h"
 #include "LegacyFpsOverlay.h"
 #include <ddraw.h>
 #include <array>
@@ -333,7 +334,9 @@ bool PrimaryRegion(IDirectDrawSurface7* surface,HWND window,RECT& region,
     IDirectDrawSurface7* input=nullptr,const RECT* from=nullptr,const RECT* to=nullptr,
     RECT* surfaceBounds=nullptr,RECT* screenClient=nullptr){
     DDSURFACEDESC2 desc{};desc.dwSize=sizeof(desc);RECT client{},bounds{};POINT origin{};MONITORINFO monitor{sizeof(monitor)};
-    if(FAILED(surface->GetSurfaceDesc(&desc))||!GetClientRect(window,&client)||!ClientToScreen(window,&origin)||!GetWindowRect(window,&bounds)||!GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor))return false;
+    if(FAILED(surface->GetSurfaceDesc(&desc))||!PhysicalClientRect(window,&client)||!GetWindowRect(window,&bounds)||!GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor))return false;
+    origin={client.left,client.top};
+    OffsetRect(&client,-origin.x,-origin.y);
     region=DrawPrimaryRegion(desc.dwWidth,desc.dwHeight,client,origin,bounds,monitor.rcMonitor);
     DrawSet(CropLeft,region.left);DrawSet(CropTop,region.top);DrawSet(CropRight,region.right);DrawSet(CropBottom,region.bottom);DrawSet(ClientWidth,client.right);DrawSet(ClientHeight,client.bottom);DrawSet(OriginX,origin.x);DrawSet(OriginY,origin.y);
     OffsetRect(&client,origin.x,origin.y);

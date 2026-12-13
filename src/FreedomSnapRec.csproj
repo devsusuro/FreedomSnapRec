@@ -25,10 +25,10 @@
     <Product>FreedomSnapRec</Product>
 
     <Title>FreedomSnapRec</Title>
-    <Version>0.19.070</Version>
-    <AssemblyVersion>0.19.70.0</AssemblyVersion>
-    <FileVersion>0.19.70.0</FileVersion>
-    <InformationalVersion>0.19.070</InformationalVersion>
+    <Version>0.19.089</Version>
+    <AssemblyVersion>0.19.89.0</AssemblyVersion>
+    <FileVersion>0.19.89.0</FileVersion>
+    <InformationalVersion>0.19.089</InformationalVersion>
 
   </PropertyGroup>
 

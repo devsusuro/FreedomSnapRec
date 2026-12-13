@@ -29,6 +29,8 @@ internal sealed partial class GpuVideoEncoder
  internal void ReadSceneIntoForTest(byte[] pixels)=>Check(rr_gpu_video_scene_read(Handle,pixels,pixels.Length));
  readonly Dictionary<int,(object Source,long Version,Rectangle Bounds)> layers=new();
  internal void BeginCapture(Settings s,bool diagnostic=false){cleanUploadedScene=savedUpload=false;var r=s.Area;Check(rr_gpu_video_capture_open(Handle,r.X,r.Y,r.Width,r.Height,s.CaptureApi=="DesktopDuplication"?1:0,s.CaptureTarget=="Window"?new IntPtr(s.CaptureWindowHandle):IntPtr.Zero,s.CaptureWindowClientOnly?1:0,diagnostic?1:0));}
+    [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_gpu_window_clipped(IntPtr capture);
+ internal bool WindowClipped=>rr_gpu_window_clipped(Handle)!=0;
  internal int ReadCapture(){int result=rr_gpu_video_capture_read(Handle);Check(result);return result;}
  internal void AcceptCapture()=>rr_gpu_video_capture_accept(Handle);
  internal bool CaptureNeedsCursor=>rr_gpu_video_capture_composite_cursor(Handle)!=0;

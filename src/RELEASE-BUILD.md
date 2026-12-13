@@ -1,4 +1,4 @@
-# FreedomSnapRec 0.19.070 Windows x64 릴리즈 빌드
+# FreedomSnapRec 0.19.089 Windows x64 릴리즈 빌드
 .NET 10 Windows Desktop 개발 구성과 프로젝트의 NuGet 패키지를 준비한 뒤 이 폴더에서 실행합니다. 게시 경로는 소스 밖에 둡니다.
 
 ~~~powershell

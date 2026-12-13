@@ -14,12 +14,13 @@ internal sealed class EncoderPreflight
     internal EncoderPreflight(Func<Settings,Task>? check=null)
     {this.check=check??DirectEncoderOptions.Check;}
 
-    internal static string Identity(Settings s)
+    internal static string Identity(Settings s)=>Identity(s,true);
+    internal static string Identity(Settings s,bool includeLibraries)
     {
         KeyframeOptions.Validate(s);
         var tool=new FileInfo(ToolPaths.For(s,"ffmpeg.exe"));
         // Derive identity from actual encoder options, not a manually maintained subset.
-        return JsonSerializer.Serialize(new{Tool=tool.FullName,Length=tool.Exists?tool.Length:0,Stamp=tool.Exists?tool.LastWriteTimeUtc.Ticks:0,
+        return JsonSerializer.Serialize(new{Tool=includeLibraries?X265Availability.Identity(tool.FullName):tool.FullName,Length=tool.Exists?tool.Length:0,Stamp=tool.Exists?tool.LastWriteTimeUtc.Ticks:0,
             s.Area.Width,s.Area.Height,s.Fps,s.Container,s.Codec,s.DirectEncoder,s.DirectGpuDevice,
             Normal=DirectEncoderOptions.Build(s)});
     }

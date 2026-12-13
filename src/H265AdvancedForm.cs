@@ -103,9 +103,24 @@ internal sealed class H265AdvancedForm:Form
             bframesStatus.Text=L.T(!change?"hevc.bframesUnsupported":!bframesReady?"advanced.bframesChecking":supportedBFrames.Length==1?"advanced.bframesUnavailable":"advanced.bframesSupported");
         }finally{syncing=false;}
     }
+    // Avoid writing a failed capability check back into the user's B-frame draft.
+    async Task<bool> CanInspectSoftwareAsync()
+    {
+        var s=Draft();
+        if(!X265Availability.Needed(s))return true;
+        var flags=await X265Availability.ForRecording(s);
+        if(IsDisposed||Disposing||!Visible)return false;
+        if(X265Availability.Available(flags,s.H265SoftwareEncoder))return true;
+        autoText=L.T("advanced.autoUnknown");
+        bframesReady=false;
+        RefreshView();
+        bframesStatus.Text=L.T(flags is null?"ffsetup.invalid":s.H265SoftwareEncoder=="Kvazaar"?"h265sw.kvazaarUnavailable":"h265sw.unavailable");
+        return false;
+    }
     async Task InitializeInspectionAsync()
     {
         if(HdrRecordingOptions.Enabled(Draft()))return;
+        if(!await CanInspectSoftwareAsync())return;
         if(gpuFormatProbe&&!gpuFormatsReady)await InspectGpuFormats();
         if(IsDisposed||Disposing||!Visible||HdrRecordingOptions.Enabled(Draft()))return;
         WarmupTask=WarmFormatsAsync();var pending=RefreshBFramesAsync();await RefreshAutoAsync();await pending;
@@ -154,6 +169,8 @@ internal sealed class H265AdvancedForm:Form
     {
         if(HdrRecordingOptions.Enabled(Draft()))return;
         int version=++bframesInspection;var snapshot=Draft();
+        if(cachedOnly && X265Availability.Needed(snapshot))return;
+        if(!cachedOnly&&(!await CanInspectSoftwareAsync()||version!=bframesInspection))return;
         if(H265BFrames.TryGetSupported(snapshot,out var cached)){supportedBFrames=cached;bframesReady=true;if(H265BFrames.CanChange(snapshot)&&!cached.Contains(H265BFrames.Value(snapshot)))draftBFrames=0;RefreshView();return;}
         if(cachedOnly)return;
         bframesReady=false;RefreshView();int[] values;
@@ -167,6 +184,7 @@ internal sealed class H265AdvancedForm:Form
         int version=++inspection;RefreshView();
         try
         {
+            if(!cachedOnly&&(!await CanInspectSoftwareAsync()||version!=inspection))return;
             var s=Draft();s.H265Profile="Auto";
             var task=cachedOnly?H265Inspection.Completed(s):H265Inspection.Inspect(s);
             if(task is null)return;
@@ -179,7 +197,9 @@ internal sealed class H265AdvancedForm:Form
     async Task ApplyAsync()
     {
         if(AdvancedRecordingDraft.TryAcceptRecording(this))return;
-        if(validating)return;var s=AdvancedRecordingDraft.ReadCurrent(this);HdrValue=hdr.Checked;
+        if(validating)return;
+        if(!await CanInspectSoftwareAsync() || validating || IsDisposed || Disposing || !Visible)return;
+        var s=AdvancedRecordingDraft.ReadCurrent(this);HdrValue=hdr.Checked;
         if(HdrRecordingOptions.Enabled(Draft())){try{HdrRecordingOptions.Validate(s);if(s.DirectEncoder=="NVIDIA"){validating=true;apply.Enabled=false;status.Text=L.T("advanced.checking");RefreshView();await HdrNvidiaOptions.Check(s);if(IsDisposed||Disposing||!Visible)return;}Value=draft;ChromaValue=draftChroma;BitDepthValue=draftDepth;BFramesValue=draftBFrames;AdvancedRecordingDraft.AcceptValidated(this,s);DialogResult=DialogResult.OK;}catch(Exception error){if(!IsDisposed&&!Disposing&&Visible){status.Text=L.T("advanced.failed");HelpService.ShowText(this,L.T("hdr.label"),error.Message);}}finally{if(!IsDisposed&&!Disposing){validating=false;apply.Enabled=true;RefreshView();}}return;}if(!H265AdvancedOptions.Explicit(s)&&!speed.Modified){Value=s.H265Profile;ChromaValue=s.H265Chroma;BitDepthValue=s.H265BitDepth;BFramesValue=s.H265BFrames;AdvancedRecordingDraft.AcceptValidated(this,s);DialogResult=DialogResult.OK;return;}
         bframesInspection++;validating=true;apply.Enabled=false;RefreshView();status.Text=L.T("advanced.checking");
         try{if(s.EncodingMode=="Automatic")await AutomaticOverlayEncoding.Resolve(s);else await EncoderPreflight.Shared.Resolve(s);if(IsDisposed||Disposing||!Visible)return;Value=s.H265Profile;ChromaValue=s.H265Chroma;BitDepthValue=s.H265BitDepth;BFramesValue=s.H265BFrames;AdvancedRecordingDraft.AcceptValidated(this,s);DialogResult=DialogResult.OK;}

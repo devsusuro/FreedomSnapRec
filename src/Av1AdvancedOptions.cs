@@ -46,8 +46,14 @@ internal static class Av1Inspection
 {
     internal sealed record Result(string Profile,string Log);
     static readonly ConcurrentDictionary<string,Task<Result>> cache=new();static readonly SemaphoreSlim serial=new(1,1);
-    static string Key(Settings s)=>EncoderPreflight.Identity(s)+"|av1|"+s.EncodingMode+"|"+s.Av1SoftwareEncoder+"|"+s.Av1Chroma+"|"+s.Av1BitDepth+"|"+Av1Tuning.Identity(s);
+    static string Key(Settings s)=>s.EncodingMode=="Automatic"
+        ? System.Text.Json.JsonSerializer.Serialize(new{
+            s.EncodingMode,s.Codec,s.Area.Width,s.Area.Height,s.Fps,s.Container,
+            Tool=X265Availability.Identity(ToolPaths.For(s,"ffmpeg.exe")),
+            Conversion=VideoEncodingOptions.Build(s)})
+        : EncoderPreflight.Identity(s)+"|av1|"+s.EncodingMode+"|"+s.Av1SoftwareEncoder+"|"+s.Av1Chroma+"|"+s.Av1BitDepth+"|"+Av1Tuning.Identity(s);
     internal static Task<Result>? Completed(Settings s)=>AdvancedOptionWarmup.Completed(cache,Key(s));
+    internal static void Forget(Settings s)=>cache.TryRemove(Key(s),out _);
     internal static Task<Result> Inspect(Settings settings)
     {
         var s=settings.Snapshot();string key=Key(s);

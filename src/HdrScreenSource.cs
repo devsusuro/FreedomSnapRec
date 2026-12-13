@@ -34,6 +34,8 @@ internal sealed class HdrScreenSource:DirectRecordingSession.IFrameSource
     void Owner(){ObjectDisposedException.ThrowIf(handle==IntPtr.Zero,this);if(thread!=Environment.CurrentManagedThreadId)Marshal.ThrowExceptionForHR(unchecked((int)0x8001010E));}
     public bool HasEmbeddedCursor {get;private set;}
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern IntPtr rr_hdr_window_monitor(IntPtr handle);
+    [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_hdr_window_clipped(IntPtr capture);
+    public bool WindowClipped {get{Owner();return rr_hdr_window_clipped(handle)!=0;}}
     internal IntPtr WindowMonitor {get{Owner();return rr_hdr_window_monitor(handle);}}
     public int Read(byte[] pixels)
     {

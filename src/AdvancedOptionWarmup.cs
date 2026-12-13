@@ -33,7 +33,17 @@ internal static class AdvancedOptionWarmup
             Identify(probe)!=priority||HdrRecordingOptions.Enabled(current));
         var candidates=new[]{current}.Concat(alternates);
         return new(candidates.OrderByDescending(probe=>Identify(probe)==priority)
-            .SelectMany(probe=>Current(probe).Select(check=>new Work(Identify(probe),check))));
+            .SelectMany(probe=>Current(probe).Select(check=>new Work(Identify(probe),Guard(probe,check)))));
+    }
+
+    static Func<Task> Guard(Settings s,Func<Task> check)
+    {
+        if(!X265Availability.Needed(s))return check;
+        return async ()=>
+        {
+            var flags=await X265Availability.Inspect(s).ConfigureAwait(false);
+            if(X265Availability.Available(flags,s.H265SoftwareEncoder))await check().ConfigureAwait(false);
+        };
     }
 
     static IEnumerable<Settings> OtherEncoders(Settings current,IEnumerable<GpuInventory.Adapter> cards)

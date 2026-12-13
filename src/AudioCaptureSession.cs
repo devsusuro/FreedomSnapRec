@@ -110,6 +110,8 @@ internal sealed class AudioCaptureSession : IDisposable
     {
         try
         {
+            // Standalone synthetic sessions bypass the normal session preflight.
+            _=X265Availability.Inspect(settings);
             foreach(var format in formats)
             {
                 string path=prefix+(sources.Count==0?".system.wav":".mic.wav");
@@ -137,6 +139,7 @@ internal sealed class AudioCaptureSession : IDisposable
         if(sources.Count>0&&settings.Mode!="화면만")AudioEncodingOptions.ValidateLayout(settings,OutputLayout);
         if(OutputLayout.NeedsRouting)
             foreach(var source in sources.Where(s=>s.Enabled))RequireSpeakerMask(source);
+
         if(!Compressed)
         {
             foreach(var source in sources)
@@ -470,6 +473,8 @@ internal sealed class AudioCaptureSession : IDisposable
     }
     public void SetInputEnabled(bool microphone,bool enabled)
     {
+        // Reject a pending lookup rather than enabling an input after the user has moved on.
+        if(enabled)X265Availability.EnsureAudio(audioSettings);
         lock(gate)
         {
             if(stopping||disposed||!started)throw new InvalidOperationException(L.T("audio.toggleUnavailable"));

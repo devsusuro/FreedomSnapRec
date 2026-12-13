@@ -154,7 +154,9 @@ public sealed partial class DirectRecordingSession
       appliedResume=resume;discardedRead=false;
      }
      if(targetChanged)hr=DisplayCaptureRecovery.AccessLost;
-     else if(!captureClosed)hr=compatible is not null?compatible.Read(readPixels!):GpuCaptureForTest is {} capture?capture(gpu):gpu.ReadCapture();
+     else if(!captureClosed)hr=compatible is DesktopFrameSource desktop
+         ?desktop.ReadRecordingBuffer(readPixels!,retainCanvas:false)
+         :compatible is not null?compatible.Read(readPixels!):GpuCaptureForTest is {} capture?capture(gpu):gpu.ReadCapture();
      if(ready&&hr==0&&compatible is DesktopFrameSource {WaitingForLostTiles:true})displayRecovery?.Lost();
     }
     catch(Exception e) when(displayRecovery is not null&&DisplayCaptureRecovery.IsCaptureLost(e)){hr=DisplayCaptureRecovery.AccessLost;}
@@ -192,6 +194,9 @@ public sealed partial class DirectRecordingSession
      }
      time=clock.Elapsed;
     }
+    if(hr==1&&validRead&&!clippingReported&&settings.CaptureTarget=="Window"&&settings.CaptureWindowClientOnly)
+        CheckWindowClipping(began?gpu.WindowClipped:compatible?.WindowClipped==true);
+    else if(hr==0&&validRead&&clippingSince.HasValue)CheckWindowClipping();
     var drawing=settings.Drawing.Snapshot;if(drawingTimestamp!=drawing.Timestamp){drawingTimestamp=drawing.Timestamp;pending=true;}
     int text=Volatile.Read(ref textVersion);if(text!=priorText){priorText=text;pending=true;}
     var effects=settings.MouseEffects;
@@ -255,7 +260,8 @@ public sealed partial class DirectRecordingSession
     // Desktop Duplication has no frame-arrival event. Keep polling by the
     // requested frame interval even when no change is waiting to be encoded.
     double delay=!ready?.02:!fixedRate&&!pending&&hr==0&&remaining<=0?frameInterval:remaining;
-    gpu.WaitForFrame(Math.Clamp(delay,.0005,.02));
+    bool pollTiles=fixedRate&&compatible is DesktopFrameSource {HasMultipleParts:true};
+    gpu.WaitForFrame(Math.Clamp(delay,.0005,pollTiles?.004:.02));
    }
    TimeSpan duration=Elapsed;
    if(hasFrame)

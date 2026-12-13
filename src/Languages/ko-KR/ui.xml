@@ -913,6 +913,8 @@
   <text id="hevc_chroma.summary">색 경계의 선명도. 인코더에 따라 지원 형식이 다릅니다.</text>
   <text id="hevc_depth.summary">색상 표현 세밀도. HDR은 별도의 시험 옵션으로 설정합니다.</text>
   <text id="hevc_bframes.summary">앞뒤 화면을 참고해 압축하는 프레임. 현재값 표시입니다.</text>
+  <text id="h265sw.kvazaarUnavailable">현재 FFmpeg에 libkvazaar가 없습니다. 다른 인코더를 선택하거나 사용 도구에서 libkvazaar를 지원하는 FFmpeg를 지정하세요.</text>
+  <text id="h265sw.unavailable">현재 FFmpeg에 libx265가 없습니다. 다른 인코더를 선택하거나 사용 도구에서 libx265를 지원하는 FFmpeg를 지정하세요.</text>
   <text id="h265sw.label">H265-SW 인코더</text>
   <text id="h265sw.summary">H265 CPU 인코더 선택</text>
   <text id="hevc.bframesUnsupported">현재 인코더 경로에서는 B프레임을 변경하지 않습니다. 저장된 선택은 유지합니다.</text>
@@ -1129,6 +1131,9 @@
 <text id="ffsetup.assetMissing">배포처에서 해당 GPL 빌드를 찾지 못했습니다. 수동으로 다운로드하여 경로를 지정해 주세요.</text>
 <text id="ffsetup.tooLarge">다운로드 또는 압축 해제 크기가 허용 범위를 초과했습니다.</text>
 <text id="ffsetup.incomplete">다운로드 또는 압축 해제가 완료되지 않았습니다.</text>
+<text id="audio.listFailed">FFmpeg 오디오 인코더 목록을 확인할 수 없습니다.</text>
+<text id="audio.encoderMissing">FFmpeg에 {0} 오디오 인코더가 없습니다. 다른 오디오 코덱을 선택하세요.</text>
+<text id="audio.listPending">오디오 인코더를 확인 중입니다. 잠시 후 다시 시도하세요.</text>
 <text id="ffsetup.invalid">FFmpeg 파일이 올바르지 않거나 실행할 수 없습니다. ffmpeg.exe, ffprobe.exe와 필요한 DLL이 같은 폴더에 있는지 확인해 주세요.</text>
 <text id="ffsetup.hash">다운로드 파일의 SHA-256 확인에 실패했습니다.</text>
 <text id="ffsetup.notGpl">요청한 GPL 배포본을 확인할 수 없습니다.</text>
@@ -1313,6 +1318,7 @@
   <text id="jpeg.dctFloat">부동소수점</text>
   <text id="jpeg.smoothing">JPG 평활 계수</text>
   <text id="jpeg.chooseJpg">이 옵션은 '파일 형식'에서 JPG를 선택하면 표시됩니다.</text>
+  <text id="capture.windowClipped">창 테두리가 바뀐 뒤 화면 가장자리 일부가 잘렸습니다. 창을 이전 모양으로 되돌리거나 녹화 영역을 직접 지정하세요.</text>
 </language>
 
 

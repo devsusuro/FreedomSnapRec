@@ -16,9 +16,11 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_stage();
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_move(IntPtr capture,int x,int y);
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_set_cursor(IntPtr capture,int enabled);
+    [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_window_clipped(IntPtr capture);
     internal interface IFrameSource : IDisposable
     {
         bool HasEmbeddedCursor=>false;
+        bool WindowClipped=>false;
         int Read(byte[] pixels);
         void MoveTo(Point location);
         void ResumeCapture(long timestamp,bool discardedRead){}
@@ -56,6 +58,17 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             else hr=rr_open(r.X,r.Y,r.Width,r.Height,settings.CaptureApi=="DesktopDuplication"?1:0,cursor,out capture);
             if(hr<0)throw new InvalidOperationException(L.T("capture.initializeError",settings.CaptureTarget=="Window"?"WindowsGraphicsCapture":settings.CaptureApi,hr,rr_stage()));
         }
+        [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]
+        static extern int rr_poll_window(IntPtr capture);
+        internal int PollWindow()
+        {
+            lock(captureGate)
+            {
+                ObjectDisposedException.ThrowIf(disposed,this);
+                return rr_poll_window(capture);
+            }
+        }
+        public bool WindowClipped {get{lock(captureGate)return !disposed&&rr_window_clipped(capture)!=0;}}
         internal Rectangle EmbeddedCursor{get;private set;}
         byte[]? firstBuffer,secondBuffer;
         bool replaceSecond;
@@ -174,6 +187,25 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
     internal int GameFramesRead { get; private set; }
     internal int QueueDrops=>Volatile.Read(ref dropped);
     string? sourceStopReason;
+    TimeSpan? clippingSince;
+    bool clippingReported;
+    static readonly TimeSpan ClipWarningDelay=TimeSpan.FromMilliseconds(100);
+    // An accepted image can remain current through many polls and low-rate slots.
+    // Use the recording clock so that paused time cannot complete the debounce.
+    void CheckWindowClipping(bool? clipped=null)
+    {
+        if(clippingReported||(!clippingSince.HasValue&&clipped!=true))return;
+        var now=Elapsed;
+        if(clippingSince is {} since&&now-since>=ClipWarningDelay)
+        {
+            clippingReported=true;
+            clippingSince=null;
+            Message?.Invoke(L.T("capture.windowClipped"));
+            return;
+        }
+        if(clipped==false)clippingSince=null;
+        else if(clipped==true)clippingSince??=now;
+    }
     D3D12HookConnection? gameConnection;
     RecordingPauseBoundary? gameStopBoundary;
     RecordingPauseBoundary? gamePauseBoundary;
@@ -217,6 +249,8 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
     void StartCore()
     {
         if(started)throw new InvalidOperationException(L.T("ui.141"));
+        ToolPaths.EnsureAvailable(settings);
+        X265Availability.CheckAudioStart(settings);X265Availability.Ensure(settings);
         if(settings.CaptureTarget=="GameWindow")
         {
             D3D12GameSource.Validate(settings);
@@ -224,7 +258,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             settings.Area=IsHdr?GameHdrGameSource.Prepare(settings):D3D12GameSource.Prepare(settings);
         }
         ContainerCodecPolicy.Validate(settings);HdrRecordingOptions.Validate(settings);LosslessOptions.Validate(settings);Vp9Options.Validate(settings);
-        ToolPaths.EnsureAvailable(settings);if(settings.Mode!="화면만")AudioEncodingOptions.Validate(settings);
+        if(settings.Mode!="화면만")AudioEncodingOptions.Validate(settings);
         bool window=settings.CaptureTarget=="Window";
         if(window)settings.Area=WindowCapture.Prepare(settings);
         else if(settings.CaptureDisplay.Length>0)settings.Area=(Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==settings.CaptureDisplay)??throw new InvalidOperationException(L.T("ui.142"))).Bounds;
@@ -320,7 +354,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
     long RecordingMilliseconds(){lock(gate)return clock.ElapsedMilliseconds;}
     void CaptureFrames()
     {
-        Exception? failure=null;RecordingFrame? previous=null,retry=null;IFrameSource? ownedCapture=null;
+        Exception? failure=null;RecordingFrame? previous=null,retry=null,rawOwner=null;bool unreadRaw=false;IFrameSource? ownedCapture=null;
         TextOverlayRenderer? textRenderer=null;
         TextOverlayRenderer TextRenderer()=>textRenderer??=new(settings.TextOverlay);
         bool fixedRate=IsHdr||settings.FixedFps||settings.Container=="avi";
@@ -367,6 +401,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             lock(gate){liveCursorSource=capture as ICursorFrameSource;gameReadbackActive=gameSource?.HasAsyncReadback==true;}
             bool gameWindow=settings.CaptureTarget=="GameWindow",sdrGame=!IsHdr&&gameWindow;
             bool trackGamePointer=sdrGame&&preserveVfrChange;
+            using var cadence=fixedRate&&!gameWindow&&gameSource is null?new ScreenFrameClock(settings.Fps):null;
             bool trackWindow=settings.CaptureTarget is "Window" or "GameWindow";
             var targetWindow=new IntPtr(settings.CaptureWindowHandle);
             var currentLocation=r.Location;
@@ -494,7 +529,16 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             }
             void AcceptGameOrScreenRead()
             {
-                var previousPixels=pixels;pixels=readPixels;readPixels=previousPixels??new byte[pixels.Length];
+                if(IsHdr&&!gameWindow)
+                {
+                    rawOwner?.Dispose();
+                    rawOwner=new RecordingFrame(framePool,readPixels);unreadRaw=true;
+                    pixels=readPixels;readPixels=framePool.RentPixels();
+                }
+                else
+                {
+                    var previousPixels=pixels;pixels=readPixels;readPixels=previousPixels??new byte[pixels.Length];
+                }
                 rawHasEmbeddedCursor=capture?.HasEmbeddedCursor==true;
                 if(capture is D3D12GameSource sdrSource)gameContent=sdrSource.FrameContentBounds;
                 if(gameSource is not null)gameBackgroundTimestamp=gameSource.LastCaptureTimestamp;
@@ -570,6 +614,13 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                     {retry.Dispose();retry=null;retryPauseTail=false;}
                     Thread.Sleep(10);continue;
                 }
+                var requestedAt=ready&&cadence is not null?clock.Elapsed:TimeSpan.Zero;
+                // WGC queues frames. Desktop tile workers may also have a prior read in flight.
+                // Poll these sources between output boundaries to avoid recording stale content.
+                bool poll=cadence is not null&&(trackWindow||capture is DesktopFrameSource { HasMultipleParts:true }||
+                    settings.CaptureApi!="DesktopDuplication"&&capture is NativeSource or DesktopFrameSource or HdrScreenSource);
+                if(cadence?.WaitIfEarly(requestedAt,poll)==true)continue;
+                if(poll&&ready)requestedAt=clock.Elapsed;
                 int hr=0;
                 if(ready&&displayRecovery?.Expired==true){sourceStopReason=L.T("capture.displayDisconnected");Stop();break;}
                 if(ready&&displayRecovery?.TargetChanged()==true)hr=DisplayCaptureRecovery.AccessLost;
@@ -592,7 +643,14 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                         {
                             if(resume!=appliedResume){capture.ResumeCapture(resume,discardedRead);appliedResume=resume;discardedRead=false;}
                             // The recording loop swaps two raw buffers and draws all overlays on a separate copy.
-                            hr=capture is DesktopFrameSource desktop?desktop.ReadRecordingBuffer(readPixels):capture.Read(readPixels);
+                            // Drain the window pool on its owner thread. Read back pixels only at output time.
+                            if(trackWindow&&cadence is not null&&settings.Fps<=30&&clock.Elapsed<cadence.Due&&capture is NativeSource windowSource)
+                            {
+                                hr=windowSource.PollWindow();
+                                // Polling may cross a frame boundary. Do not submit the old image.
+                                if(hr==0){if(clippingSince.HasValue)CheckWindowClipping();continue;}
+                            }
+                            else hr=capture is DesktopFrameSource desktop?desktop.ReadRecordingBuffer(readPixels):capture.Read(readPixels);
                             if(ready&&hr==0&&capture is DesktopFrameSource {WaitingForLostTiles:true})displayRecovery?.Lost();
                         }
                         catch(Exception e) when(displayRecovery is not null&&DisplayCaptureRecovery.IsCaptureLost(e)){hr=DisplayCaptureRecovery.AccessLost;}
@@ -603,6 +661,9 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                     CloseLostDisplay();hr=0;
                 }
                 if(hr<0)throw new IOException(L.T("capture.readError",hr));
+                if(hr==1&&!clippingReported&&settings.CaptureTarget=="Window"&&settings.CaptureWindowClientOnly&&!Paused&&readEpoch==screenPauseEpoch)
+                    CheckWindowClipping(capture.WindowClipped);
+                else if(hr==0&&clippingSince.HasValue)CheckWindowClipping();
                 if(trackWindow&&(hr==1||settings.MouseEffects.Required||IsHdr&&customCursorEnabled)&&WindowCapture.TryTargetBounds(targetWindow,gameWindow||settings.CaptureWindowClientOnly,out var bounds))
                 {
                     if(IsHdr&&currentLocation!=bounds.Location)pending=true;
@@ -635,7 +696,11 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                     if(!ready&&validRead&&hr==1){audio?.Start();recordingStartedAt=RecordingPauseBoundary.Change(clock,false).Timestamp;webcam?.Begin(()=>Elapsed);Active=true;Paused=false;ready=true;first.TrySetResult();}
                     if(ready&&validRead)
                     {
-                        double seconds=clock.Elapsed.TotalSeconds;
+                        var receivedAt=clock.Elapsed;
+                        double seconds=receivedAt.TotalSeconds;
+                        TimeSpan? frameTime=null;
+                        if(cadence is not null&&receivedAt>=cadence.Due)
+                            frameTime=cadence.Assign(requestedAt<cadence.Due?cadence.Due:requestedAt,receivedAt);
                         var effects=settings.MouseEffects;
                         if(sdrGame)
                         {
@@ -664,16 +729,25 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                         // Fixed-rate mode holds the latest frame; VFR records changed frames only.
                         if(fixedRate&&seconds>=next&&(!pending||pixels is null)&&previous is not null)
                         {
-                            SubmitFixed(previous,clock.Elapsed);
-                            next=Math.Max(next+1.0/settings.Fps,seconds);
+                            SubmitFixed(previous,frameTime??clock.Elapsed);
+                            next=cadence?.Due.TotalSeconds??Math.Max(next+1.0/settings.Fps,seconds);
                         }
                         else if(seconds>=next&&pixels is not null&&(pending||fixedRate&&previous is not null))
                         {
-                            using var buffer=framePool.Rent();var candidate=buffer.Pixels;pixels.CopyTo(candidate,0);
-                            if(IsHdr)ComposeHdr(buffer,drawingState,fpsMode);
-                            else ComposeSdr(buffer,drawingState,fpsMode);
+                            // Experimental. The latest unmodified screen buffer remains owned until replaced.
+                            bool share=unreadRaw && rawOwner is not null && !customCursorEnabled &&
+                                !settings.MouseEffects.Required && !highlight.HasVisibleLayer && !textEnabled && !drawingState.Enabled &&
+                                fpsMode!=2 && webcam?.Enabled!=true && HdrComposedFrame is null;
+                            using var buffer=share?rawOwner!.Retain():framePool.Rent();
+                            var candidate=buffer.Pixels;
+                            if(!share)
+                            {
+                                pixels.CopyTo(candidate,0);
+                                if(IsHdr)ComposeHdr(buffer,drawingState,fpsMode);
+                                else ComposeSdr(buffer,drawingState,fpsMode);
+                            }
                             bool changedFrame=fixedRate||previous is null||!candidate.AsSpan().SequenceEqual(previous.Pixels);
-                            buffer.Time=clock.Elapsed;
+                            buffer.Time=frameTime??clock.Elapsed;
                             if(sdrGame&&preserveVfrChange&&!overlayPending&&
                                 gameBackgroundTimestamp>lastGameComposedTimestamp&&gameBackgroundTimestamp>=screenResumedAt)
                             {
@@ -702,14 +776,14 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                             {
                                 SubmitFixed(buffer,buffer.Time);
                             }
-                            pending=false;overlayPending=false;next=Math.Max(next+1.0/settings.Fps,seconds);
+                            unreadRaw=false;pending=false;overlayPending=false;next=cadence?.Due.TotalSeconds??Math.Max(next+1.0/settings.Fps,seconds);
                         }
                         if(preserveVfrChange&&retry is not null&&TryQueue(retry,retry.Time)){retry.Dispose();retry=null;}
                     }
                 }
                 if(!ready&&wait.Elapsed.TotalSeconds>5)throw new TimeoutException(L.T("ui.151"));
                 if(gameSource is not null)gameSource.WaitForUpdate();
-                else Thread.Sleep(1);
+                else if(cadence is null||!ready)Thread.Sleep(1);
             }
             RecordingPauseBoundary? stopped;
             long stopResume;
@@ -740,7 +814,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
         catch(Exception e){failure=e;first.TrySetException(e);}
         finally
         {
-            previous?.Dispose();
+            rawOwner?.Dispose();previous?.Dispose();
             // Hand the final change directly to the writer so a full queue cannot block shutdown.
             if(failure is null)
             {
@@ -1272,7 +1346,8 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             string cleanupWarning=RecordingTemporaryFiles.Cleanup([videoPath,..audio?.TemporaryPaths??Array.Empty<string>(),..ReleaseHdr10PlusFiles()]);
             var cam=webcamStop is null?null:await webcamStop;
             string? cameraWarning=cam?.Error??webcam?.MissingOverlayWarning;
-            Finalizing=false;Completed?.Invoke(true,outputPath+cleanupWarning+(audio?.StopWarnings??string.Empty)+(cam?.Path is {} cameraPath?"\n"+L.T("webcam.saved",cameraPath):"")+(cameraWarning is not null?"\n"+L.T("webcam.recordFailed")+" "+cameraWarning:"")+(cam?.CleanupWarning??"")+(dropped>0?L.T("encoder.dropped",dropped):"")+(sourceStopReason is null?"":"\n"+sourceStopReason));
+            if(clippingSince is {} at&&Elapsed-at>=ClipWarningDelay)clippingReported=true;
+            Finalizing=false;Completed?.Invoke(true,outputPath+cleanupWarning+(clippingReported?"\n"+L.T("capture.windowClipped"):"")+(audio?.StopWarnings??string.Empty)+(cam?.Path is {} cameraPath?"\n"+L.T("webcam.saved",cameraPath):"")+(cameraWarning is not null?"\n"+L.T("webcam.recordFailed")+" "+cameraWarning:"")+(cam?.CleanupWarning??"")+(dropped>0?L.T("encoder.dropped",dropped):"")+(sourceStopReason is null?"":"\n"+sourceStopReason));
         }
         catch(Exception e)when(outputPath is null)
         {

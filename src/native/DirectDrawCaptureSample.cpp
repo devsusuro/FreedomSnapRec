@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "PhysicalClientRect.h"
 #include <ddraw.h>
 #include <d3d.h>
 #include <wrl/client.h>
@@ -147,9 +148,9 @@ struct Renderer {
     HRESULT Frame(){
         DWORD color=red?0x00e6261a:0x001a26e6;HRESULT hr;
         if(stats&&(stats->reserved&64)){
-            HDC dc{};
+            RECT area{};if(!PhysicalClientRect(window,&area))return E_FAIL;HDC dc{};
             if(primary7)hr=primary7->GetDC(&dc);else if(primary4)hr=primary4->GetDC(&dc);else if(primary3)hr=primary3->GetDC(&dc);else if(primary2)hr=primary2->GetDC(&dc);else hr=primary1->GetDC(&dc);
-            if(FAILED(hr))return hr;RECT area{};GetClientRect(window,&area);POINT origin{};ClientToScreen(window,&origin);OffsetRect(&area,origin.x,origin.y);
+            if(FAILED(hr))return hr;
             HBRUSH brush=CreateSolidBrush((stats->reserved&128)?RGB(255,0,255):red?RGB(230,38,26):RGB(26,38,230));FillRect(dc,&area,brush);DeleteObject(brush);
             if(!(stats->reserved&256))Original(dc,area);
             if(primary7)return primary7->ReleaseDC(dc);if(primary4)return primary4->ReleaseDC(dc);if(primary3)return primary3->ReleaseDC(dc);if(primary2)return primary2->ReleaseDC(dc);return primary1->ReleaseDC(dc);
@@ -166,8 +167,7 @@ struct Renderer {
             else if(back2)hr=back2->Blt(nullptr,nullptr,nullptr,DDBLT_COLORFILL|DDBLT_WAIT,&fill);
             else hr=back1->Blt(nullptr,nullptr,nullptr,DDBLT_COLORFILL|DDBLT_WAIT,&fill);
         }
-        if(FAILED(hr))return hr;RECT client{};GetClientRect(window,&client);POINT point{};ClientToScreen(window,&point);
-        OffsetRect(&client,point.x,point.y);
+        if(FAILED(hr))return hr;RECT client{};if(!PhysicalClientRect(window,&client))return E_FAIL;
         if(stats&&(stats->reserved&16)&&primary7){DDBLTFX clear{};clear.dwSize=sizeof(clear);clear.dwFillColor=0x00ff00ff;primary7->Blt(&client,nullptr,nullptr,DDBLT_COLORFILL|DDBLT_WAIT,&clear);Sleep(3);}
         if(primary7)return primary7->Blt(&client,back7.Get(),nullptr,DDBLT_WAIT,nullptr);
         if(primary4)return primary4->Blt(&client,back4.Get(),nullptr,DDBLT_WAIT,nullptr);

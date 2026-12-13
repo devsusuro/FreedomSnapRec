@@ -915,6 +915,8 @@ forward it to the active program</text>
   <text id="hevc_chroma.summary">Color-edge detail. Currently 4:2:0.</text>
   <text id="hevc_depth.summary">Color precision. HDR uses a separate experimental option.</text>
   <text id="hevc_bframes.summary">Pictures referencing surrounding frames. Read-only for now.</text>
+  <text id="h265sw.kvazaarUnavailable">This FFmpeg build lacks libkvazaar. Choose another encoder or select an FFmpeg build with libkvazaar in Tools.</text>
+  <text id="h265sw.unavailable">This FFmpeg build lacks libx265. Choose another encoder or select an FFmpeg build with libx265 in Tools.</text>
   <text id="h265sw.label">H.265-SW encoder</text>
   <text id="h265sw.summary">Choose the H265 CPU encoder</text>
   <text id="hevc.bframesUnsupported">B-frames are not editable on this encoder path; the saved preference is preserved.</text>
@@ -1131,6 +1133,9 @@ efficiency</text>
 <text id="ffsetup.assetMissing">The requested GPL build was not found. Download manually and select its location.</text>
 <text id="ffsetup.tooLarge">Download or extraction exceeds the size limit.</text>
 <text id="ffsetup.incomplete">Download or extraction was incomplete.</text>
+<text id="audio.listFailed">Could not read the FFmpeg audio encoder list.</text>
+<text id="audio.encoderMissing">FFmpeg lacks the {0} audio encoder. Choose another audio codec.</text>
+<text id="audio.listPending">Checking audio encoders. Try again shortly.</text>
 <text id="ffsetup.invalid">FFmpeg files are invalid or cannot run. Check that ffmpeg.exe, ffprobe.exe and required DLLs are in the same folder.</text>
 <text id="ffsetup.hash">The downloaded file failed SHA-256 verification.</text>
 <text id="ffsetup.notGpl">The requested GPL distribution could not be verified.</text>
@@ -1315,6 +1320,7 @@ Are you sure you want to delete this theme?</text>
   <text id="jpeg.dctFloat">Floating point</text>
   <text id="jpeg.smoothing">JPG smoothing factor</text>
   <text id="jpeg.chooseJpg">Choose JPG under 'File format' to display this option.</text>
+  <text id="capture.windowClipped">Part of the image was cropped after the window border changed. Restore the previous window style or select a recording area manually.</text>
 </language>
 
 

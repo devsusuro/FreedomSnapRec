@@ -254,10 +254,10 @@ internal static class FfmpegInstaller
         if(!downloaded)return;
         if(!version.Contains("--enable-gpl")||version.Contains("--enable-nonfree"))throw new IOException(L.T("ffsetup.notGpl"));
         string encoders=await ProbeAsync(Path.Combine(folder,"ffmpeg.exe"),"-hide_banner -encoders",token).ConfigureAwait(false);
-        foreach(string name in new[]{"libx264","libx265","libsvtav1","librav1e","libaom-av1","libvpx-vp9","ffv1","utvideo","libopus"})
+        foreach(string name in new[]{"libx264","libsvtav1","librav1e","libaom-av1","libvpx-vp9","ffv1","utvideo","libopus"})
             if(!encoders.Split('\n').Any(line=>line.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault()==name))throw new IOException(L.T("ffsetup.encoderMissing",name));
     }
-    static async Task<string> ProbeAsync(string path,string arguments,CancellationToken token)
+    internal static async Task<string> ProbeAsync(string path,string arguments,CancellationToken token)
     {
         if(!File.Exists(path))throw new FileNotFoundException(L.T("ffsetup.invalid"),path);
         using var process=new Process{StartInfo=new ProcessStartInfo(path,arguments){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Path.GetDirectoryName(path)!}};

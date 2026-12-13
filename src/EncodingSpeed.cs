@@ -20,7 +20,14 @@ internal static class EncodingSpeed
     internal static string Identity(Settings s)=>string.Join('|',Fields.Select(f=>Get(s,f)));
     internal static string Svt(Settings s,bool conversion){string value=Get(s,nameof(Settings.SvtAv1Preset));return value=="Default"?conversion?"8":"10":value;}
     // Kvazaar parses presets in order. Put the preset before explicit QP/GOP settings.
-    internal static string Kvazaar(Settings s,string explicitOptions){string value=Get(s,nameof(Settings.KvazaarPreset));return value=="Default"?explicitOptions:"preset="+value+","+explicitOptions;}
+    internal static string Kvazaar(Settings s,string explicitOptions)
+    {
+        // Kvazaar SIMD can crash FFmpeg (0xC0000005) with an access violation.
+        // Override the preset for both live encoding and post-recording conversion.
+        string value=Get(s,nameof(Settings.KvazaarPreset));
+        string preset=value=="Default"?"":"preset="+value+",";
+        return preset+explicitOptions+",cpuid=0";
+    }
     internal static string? FieldFor(Settings s)
     {
         if(s.CaptureTarget is "Audio" or "Webcam")return null;

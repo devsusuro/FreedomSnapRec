@@ -61,16 +61,6 @@ internal static class H264AdvancedOptions
         int chroma=EffectiveChroma(s) switch{"422"=>2,"444"=>3,_=>1};
         return profile&&(Field(log,"chroma_format_idc")??1)==chroma&&(Field(log,"bit_depth_luma_minus8")??0)==depth&&(Field(log,"bit_depth_chroma_minus8")??0)==depth;
     }
-    internal static async Task CheckAutomaticConversion(Settings s)
-    {
-        if(!Explicit(s)||s.EncodingMode!="Automatic"||s.KeyframeInterval<=0)return;
-        using var tools=ToolPaths.Use(s);var size=RecordingPadding.EncodedSize(s.Area.Size);
-        var args=new List<string>{"-hide_banner","-nostdin","-f","lavfi","-i",$"testsrc2=s={size.Width}x{size.Height}:r={s.Fps}","-frames:v","3","-an"};
-        args.AddRange(VideoEncodingOptions.Build(s));args.AddRange(["-bsf:v","trace_headers","-f","null","-"]);
-        var result=await RecordingSession.RunFfmpeg(args,20).ConfigureAwait(false);
-        if(result.Code!=0)throw new InvalidOperationException(L.T("encoder.initializeError","libopenh264")+result.Log);
-        Verify(s,result.Log);
-    }
     internal static void Verify(Settings s,string log)
     {H264BFrames.Verify(s,log);if(!Matches(s,log))throw new InvalidOperationException(L.T(EffectiveChroma(s)=="444"?"advanced.chromaMismatch":"advanced.profileMismatch",EffectiveProfile(s))+"\n"+log);}
 }

@@ -221,7 +221,7 @@ public sealed partial class MainForm : Form
     void ApplyLanguageText()
     {
         changingLanguage=true;
-        Text=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.0.0");
+        Text=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.0.1");
         SuspendLayout();panel.SuspendLayout();
         foreach(var (control,keys) in localizedControls){if(keys.Text is not null)control.Text=L.T(keys.Text);if(keys.Accessible is not null)control.AccessibleName=L.T(keys.Accessible);}
         foreach(var combo in inputs.Values.OfType<ComboBox>().Where(c=>c is not QualityPicker))
@@ -619,6 +619,20 @@ public sealed partial class MainForm : Form
         try
         {
             LockOpenSettings(true);
+            if(RecordingSessionFactory is null && EffectiveMode!="화면만" && (B("SystemAudio")||B("Microphone")))
+            {
+                var audioSupport=await X265Availability.ForRecording(settings);
+                if(closingMain||Disposing||IsDisposed)return;
+                if(EffectiveMode!="화면만" && (B("SystemAudio")||B("Microphone")))
+                    X265Availability.RequireAudio(settings.CaptureTarget=="Audio"?settings.AudioCodec:S("AudioCodec"),audioSupport);
+            }
+            // Resolve the current UI selection before opening the webcam or allocating output paths.
+            if(RecordingSessionFactory is null && softwareHevcSelectable)
+            {
+                var support=await X265Availability.ForRecording(settings);
+                if(closingMain||Disposing||IsDisposed)return;
+                if(softwareHevcSelectable)X265Availability.Require(support,SelectedH265Software);
+            }
             if(settings.CaptureTarget=="Webcam")((CheckBox)inputs["Webcam"]).Checked=true;
             WebcamFrameHub? preparedCamera=null;
             bool NeedsWebcam()=>settings.CaptureTarget=="Webcam"||

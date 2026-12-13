@@ -65,6 +65,262 @@ struct CaptureResumeTime {
 
 #include "DesktopCursorInk.h"
 
+// The first frame after a resize still uses the previous pool textures.
+// Preserve the initial window extent, without retaining later peak sizes.
+// Copy and crop against the actual ContentSize before computing this extent.
+static auto recordingPoolSize(winrt::Windows::Graphics::SizeInt32 content,
+                              winrt::Windows::Graphics::SizeInt32 initial) noexcept {
+    content.Width=(std::max)(content.Width,initial.Width);
+    content.Height=(std::max)(content.Height,initial.Height);
+    return content;
+}
+
+using CaptureSize = winrt::Windows::Graphics::SizeInt32;
+
+// WGC exposes a mirrored window in its own surface coordinates. Only
+// translate the crop here; physical desktop and DirectDraw bounds stay intact.
+static LONG surfaceLeft(HWND window,RECT frame,LONG x,RECT inside){
+    return (GetWindowLongW(window,GWL_EXSTYLE)&WS_EX_LAYOUTRTL)
+        ?frame.right-x-(inside.right-inside.left):x-frame.left;
+}
+static RECT clientInCapture(HWND window){
+    RECT frame{},inside{};POINT origin{};
+    if((FAILED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame)))&&!GetWindowRect(window,&frame))||
+       !QueryCaptureClientBounds(window,&inside,&origin))
+        throw hresult_error(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
+    OffsetRect(&inside,surfaceLeft(window,frame,origin.x,inside),origin.y-frame.top);
+    return inside;
+}
+
+// WGC can retain the old non-client alignment across a frame style change.
+// Only replace capture resources. The encoder and its last valid frame survive.
+struct WindowCaptureLayout {
+    struct Layout {
+        ULONGLONG flags;
+        bool menu;
+        LONG clientLeft,clientTop;
+        LONG clientWidth=0,clientHeight=0; // for coverage only, excluded from equality
+        bool operator==(const Layout& other)const{
+            return flags==other.flags&&menu==other.menu&&clientLeft==other.clientLeft&&clientTop==other.clientTop;
+        }
+        bool scrollOutside(const Layout& next,RECT output)const{
+            constexpr ULONGLONG vertical=ULONGLONG(WS_VSCROLL)<<32;
+            constexpr ULONGLONG horizontal=ULONGLONG(WS_HSCROLL)<<32;
+            auto delta=flags^next.flags;
+            if(!delta||(delta&~(vertical|horizontal))||menu||next.menu||(flags&WS_EX_LAYOUTRTL)||
+               clientLeft!=next.clientLeft||clientTop!=next.clientTop)return false;
+            // A client exactly at the output edge may still be midway through
+            // a compensating resize. Require spare room on each changed axis.
+            LONG w=output.right-output.left,h=output.bottom-output.top;
+            LONG minW=(std::min)(clientWidth,next.clientWidth);
+            LONG minH=(std::min)(clientHeight,next.clientHeight);
+            return minW>=w&&minH>=h&&(!(delta&vertical)||minW>w)&&(!(delta&horizontal)||minH>h);
+        }
+        bool operator!=(const Layout& other)const{return !(*this==other);}
+    };
+    Layout style{},pendingStyle{};
+    bool changing=false;
+    bool burst=false;
+    ULONGLONG insetStart=0;
+    ULONGLONG retryAt=0;
+    int failures=0;
+    // Keep style namespaces separate: WS_EX_APPWINDOW and WS_THICKFRAME overlap.
+    static Layout current(HWND window,bool client){
+        // Use one snapshot for both the style and the physical client inset.
+        // Only the origin relative to the window matters, not its position or size.
+        WINDOWINFO info{sizeof(info)};
+        bool valid=client&&GetWindowInfo(window,&info);
+        auto frame=(valid?info.dwStyle:DWORD(GetWindowLongW(window,GWL_STYLE)))&(WS_CAPTION|WS_THICKFRAME);
+        auto ex=(valid?info.dwExStyle:DWORD(GetWindowLongW(window,GWL_EXSTYLE)))&(WS_EX_TOOLWINDOW|WS_EX_CLIENTEDGE|
+            WS_EX_STATICEDGE|WS_EX_WINDOWEDGE|WS_EX_DLGMODALFRAME|WS_EX_APPWINDOW|WS_EX_LAYOUTRTL);
+        // Showing a scrollbar can briefly shrink the client before the
+        // application resizes its window, even if the leading inset is fixed.
+        if(valid)frame|=info.dwStyle&(WS_VSCROLL|WS_HSCROLL);
+        Layout value{(ULONGLONG(frame)<<32)|ex,client&&GetMenu(window)!=nullptr,0,0};
+        if(valid){
+            value.clientLeft=(ex&WS_EX_LAYOUTRTL)?info.rcWindow.right-info.rcClient.right:
+                                                    info.rcClient.left-info.rcWindow.left;
+            value.clientTop=info.rcClient.top-info.rcWindow.top;
+            value.clientWidth=info.rcClient.right-info.rcClient.left;
+            value.clientHeight=info.rcClient.bottom-info.rcClient.top;
+        }
+        return value;
+    }
+    // During a burst the polled WGC surface can precede the live inset.
+    // Only reuse a crop observed for exactly this surface and output size.
+    struct Sample { LONG width,height; RECT crop; ULONGLONG time; };
+    Sample recent[8]{};
+    unsigned head=0;
+    void sample(HWND window,RECT output,ULONGLONG now){
+        RECT outer{},inside{};POINT origin{};
+        if(!GetWindowRect(window,&outer)||!QueryCaptureClientBounds(window,&inside,&origin))return;
+        if(inside.right-inside.left!=output.right-output.left||
+           inside.bottom-inside.top!=output.bottom-output.top)return;
+        OffsetRect(&inside,surfaceLeft(window,outer,origin.x,inside)-sessionInset.x,origin.y-outer.top-sessionInset.y);
+        const LONG w=outer.right-outer.left-hidden.x,h=outer.bottom-outer.top-hidden.y;
+        auto& last=recent[(head-1)%8];
+        if(head&&last.width==w&&last.height==h&&EqualRect(&last.crop,&inside)){last.time=now;return;}
+        recent[head++%8]={w,h,inside,now};
+    }
+    RECT frameBounds(HWND window,CaptureSize size){
+        auto live=clientBounds(window);
+        if(!burst||IsRectEmpty(&live))return live;
+        auto now=GetTickCount64();
+        for(unsigned i=1;i<=8;++i){
+            const auto& r=recent[(head-i)%8];
+            if(r.time<insetStart||now-r.time>160)break;
+            if(r.width==size.Width&&r.height==size.Height)return r.crop;
+        }
+        return live;
+    }
+    CaptureSize targetSize(CaptureSize size,CaptureSize initial,CaptureSize pool)const{
+        size=recordingPoolSize(size,initial);
+        if(!burst)return size;
+        // Avoid reallocating on every step. The settled session resets the floor.
+        auto grow=[](int need,int current){return need<=current?current:(std::min)(16384,need+48);};
+        return {grow(size.Width,pool.Width),grow(size.Height,pool.Height)};
+    }
+    bool clipped=false;
+    void observe(RECT client,RECT output,CaptureSize size,ID3D11Texture2D* texture){
+        if(!retained){clipped=false;return;}
+        D3D11_TEXTURE2D_DESC surface{};
+        texture->GetDesc(&surface);
+        size.Width=(std::min)(size.Width,int(surface.Width));
+        size.Height=(std::min)(size.Height,int(surface.Height));
+        // Only flag pixels the client actually contains and the output requests.
+        LONG right=(std::min)(client.right,client.left+(output.right-output.left));
+        LONG bottom=(std::min)(client.bottom,client.top+(output.bottom-output.top));
+        clipped=!IsRectEmpty(&client)&&
+            (client.left<0||client.top<0||right>size.Width||bottom>size.Height);
+    }
+    POINT sessionInset{},hidden{};
+    bool retained=false;
+    void begin(HWND window,bool client){
+        style=current(window,client);
+        rememberInset(window);
+    }
+    void rememberInset(HWND window){
+        RECT outer{},visible{};
+        retained=false;
+        sessionInset={};hidden={};
+        if(GetWindowRect(window,&outer)&&SUCCEEDED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,&visible,sizeof(visible))))
+        {
+            sessionInset={visible.left-outer.left,visible.top-outer.top};
+            hidden={outer.right-visible.right+sessionInset.x,outer.bottom-visible.bottom+sessionInset.y};
+        }
+    }
+    RECT clientBounds(HWND window) const {
+        if(!retained)return clientInCapture(window);
+        // A retained WGC session still starts at its original non-client inset.
+        RECT outer{},inside{};POINT origin{};
+        if(!GetWindowRect(window,&outer)||!QueryCaptureClientBounds(window,&inside,&origin))
+            throw hresult_error(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
+        OffsetRect(&inside,surfaceLeft(window,outer,origin.x,inside)-sessionInset.x,origin.y-outer.top-sessionInset.y);
+        return inside;
+    }
+    static CaptureSize extent(RECT offset,RECT output,CaptureSize size){
+        return recordingPoolSize(size,{output.right-output.left+(std::max)(0L,offset.left),
+                                       output.bottom-output.top+(std::max)(0L,offset.top)});
+    }
+    template<class T,class Commit>
+    bool refresh(T& c,bool client,RECT output,DirectXPixelFormat format,Commit commit){
+        const auto next=current(c.window,client);
+        if(!changing&&(next==style||(client&&!retained&&style.scrollOutside(next,output)))){
+            // Remember size-only changes for the next coverage check.
+            style=next;
+            return false;
+        }
+        auto now=GetTickCount64();
+        const bool insetOnly=client&&!retained&&!style.menu&&!next.menu&&style.flags==next.flags;
+        if(!changing||pendingStyle!=next){
+            if(!changing||!insetOnly||pendingStyle.menu||pendingStyle.flags!=next.flags){
+                insetStart=now;
+                burst=false;
+            }
+            pendingStyle=next;
+            changing=true;
+            retryAt=now+50;
+        }
+
+        if(insetOnly&&now<retryAt)sample(c.window,output,now);
+        // A non-menu inset animation can run indefinitely. Limit the hold,
+        // keep consuming from the existing pool, and settle once it stops.
+        if(now<retryAt){
+            if(insetOnly&&!failures&&now-insetStart>=80)burst=true;
+            // On a return to the original inset, stale frames can still
+            // carry the last expanded border. Resume if the animation continues.
+            return !burst||next==style;
+        }
+        burst=false;
+        Direct3D11CaptureFramePool replacement{nullptr};
+        GraphicsCaptureSession capture{nullptr};
+        try{
+            auto offset=client?clientInCapture(c.window):RECT{};
+            if(client&&IsRectEmpty(&offset)){
+                // Wait for useful geometry without consuming a session retry.
+                retryAt=now+16;
+                return true;
+            }
+            GraphicsCaptureItem item{nullptr};
+            auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
+            auto hr=interop->CreateForWindow(c.window,guid_of<GraphicsCaptureItem>(),put_abi(item));
+            // Some owned tool windows reject creation of a second WGC item.
+            // Keep the live capture instead of destroying it or ending the recording.
+            if(hr==E_INVALIDARG&&(next.flags&WS_EX_TOOLWINDOW)&&IsWindow(c.window)){
+                retained=true;
+                if(client){
+                    auto bounds=clientBounds(c.window);
+                    if(IsRectEmpty(&bounds)){retryAt=now+16;return true;}
+                    // The original item keeps its inset. Reserve space for the
+                    // output at that origin before accepting the next surface.
+                    auto minimum=extent(bounds,output,c.initialPoolSize);
+                    auto target=recordingPoolSize(c.poolSize,minimum);
+                    LARGE_INTEGER cutoff{};
+                    check_bool(QueryPerformanceCounter(&cutoff));
+                    if(target.Width!=c.poolSize.Width||target.Height!=c.poolSize.Height){
+                        c.pool.Recreate(c.winDevice,format,2,target);
+                        c.poolSize=target;
+                    }
+                    c.initialPoolSize=minimum;
+                    // Recreate may still deliver frames queued under the old style.
+                    if(cutoff.QuadPart>c.resume.qpc)c.resume.set(cutoff.QuadPart);
+                }
+                style=next;changing=false;failures=0;
+                return true;
+            }
+            check_hresult(hr);
+            auto size=extent(offset,output,item.Size());
+            replacement=Direct3D11CaptureFramePool::CreateFreeThreaded(c.winDevice,format,2,size);
+            capture=replacement.CreateCaptureSession(item);
+            capture.IsCursorCaptureEnabled(c.session.IsCursorCaptureEnabled());
+            capture.StartCapture();
+            // A second transition can race StartCapture. Discard this session
+            // without disturbing the previous capture or its notification token.
+            if(current(c.window,client)!=next){
+                capture.Close();
+                replacement.Close();
+                retryAt=GetTickCount64()+50;
+                return true;
+            }
+            commit(replacement);
+            c.initialPoolSize=c.poolSize=size;
+        }catch(...){
+            try{if(capture)capture.Close();}catch(...){}
+            try{if(replacement)replacement.Close();}catch(...){}
+            if(++failures>=3||!IsWindow(c.window))throw;
+            retryAt=GetTickCount64()+100;
+            return true;
+        }
+        rememberInset(c.window);
+        std::swap(c.session,capture);
+        std::swap(c.pool,replacement);
+        style=next;changing=false;failures=0;
+        try{capture.Close();}catch(...){}
+        try{replacement.Close();}catch(...){}
+        return true;
+    }
+};
+
 struct Capture : DesktopCursorDetector {
     CursorFrameClock cursorClock;
     HCURSOR animatedImage=nullptr;
@@ -109,14 +365,37 @@ struct Capture : DesktopCursorDetector {
     bool reusableStage=false;
     D3D11_BOX lastCopyBox{};
     HWND window=nullptr;int contentWidth=0,contentHeight=0;
-    IDirect3DDevice winDevice{nullptr};winrt::Windows::Graphics::SizeInt32 poolSize{};
+    IDirect3DDevice winDevice{nullptr};winrt::Windows::Graphics::SizeInt32 poolSize{},initialPoolSize{};
+    WindowCaptureLayout layout;
     RECT region{}, monitorRect{}; bool dxgi=false, cursor=false, apartment=false;
     DXGI_MODE_ROTATION rotation=DXGI_MODE_ROTATION_IDENTITY;
     com_ptr<ID3D11Device> device; com_ptr<ID3D11DeviceContext> context;
     com_ptr<ID3D11Texture2D> staging,fringeStaging,latest; com_ptr<IDXGIOutputDuplication> duplication;bool moved=false;
     Direct3D11CaptureFramePool pool{nullptr}; GraphicsCaptureSession session{nullptr};
     CaptureResumeTime resume;
-    ~Capture(){try{if(session)session.Close();}catch(...){}try{if(pool)pool.Close();}catch(...){}session=nullptr;pool=nullptr;winDevice=nullptr;duplication=nullptr;latest=nullptr;priorDesktop=nullptr;staging=nullptr;fringeStaging=nullptr;context=nullptr;device=nullptr;if(apartment)RoUninitialize();}
+    // Used only by the recording thread. No callbacks can race pool recreation or shutdown.
+    Direct3D11CaptureFrame pendingWindow{nullptr};
+    void releasePending(){
+        if(pendingWindow){auto frame=std::move(pendingWindow);frame.Close();}
+    }
+    bool refreshWindow(){
+        // Invalidate the polled surface before either replacing or resizing the pool.
+        if(layout.changing&&(!layout.burst||GetTickCount64()>=layout.retryAt))releasePending();
+        return layout.refresh(*this,windowClientOnly,region,DirectXPixelFormat::B8G8R8A8UIntNormalized,[&](auto&){releasePending();});
+    }
+    int pollWindow(){
+        if(!window||dxgi)return E_INVALIDARG;
+        if(!IsWindow(window))return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
+        if(IsIconic(window)||refreshWindow())return 0;
+        auto frame=pool.TryGetNextFrame();
+        if(frame){
+            releasePending();
+            if(frame.SystemRelativeTime().count()<resume.wgc)frame.Close();
+            else pendingWindow=std::move(frame);
+        }
+        return 0;
+    }
+    ~Capture(){try{releasePending();}catch(...){}try{if(session)session.Close();}catch(...){}try{if(pool)pool.Close();}catch(...){}session=nullptr;pool=nullptr;winDevice=nullptr;duplication=nullptr;latest=nullptr;priorDesktop=nullptr;staging=nullptr;fringeStaging=nullptr;context=nullptr;device=nullptr;if(apartment)RoUninitialize();}
     int width()const{return region.right-region.left;} int height()const{return region.bottom-region.top;}
     void setCursor(bool enabled){
         if(enabled==cursor)return;
@@ -157,9 +436,12 @@ struct Capture : DesktopCursorDetector {
             // Actual factory/session creation gives the actionable HRESULT. Some desktop
             // environments fail the optional IsSupported query before capture is attempted.
             stage=7;GraphicsCaptureItem item{nullptr};auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
-            stage=8;if(window)check_hresult(interop->CreateForWindow(window,guid_of<GraphicsCaptureItem>(),put_abi(item)));else check_hresult(interop->CreateForMonitor(monitor,guid_of<GraphicsCaptureItem>(),put_abi(item)));
+            stage=8;if(window)layout.begin(window,windowClientOnly);
+            if(window)check_hresult(interop->CreateForWindow(window,guid_of<GraphicsCaptureItem>(),put_abi(item)));else check_hresult(interop->CreateForMonitor(monitor,guid_of<GraphicsCaptureItem>(),put_abi(item)));
             com_ptr<IInspectable> inspectable;check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(),inspectable.put()));
-            winDevice=inspectable.as<IDirect3DDevice>();poolSize=item.Size();
+            winDevice=inspectable.as<IDirect3DDevice>();initialPoolSize=poolSize=item.Size();
+            if(window)initialPoolSize=poolSize=layout.extent(windowClientOnly?layout.clientBounds(window):RECT{},region,poolSize);
+            
             stage=9;pool=Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,poolSize);
             stage=10;session=pool.CreateCaptureSession(item);session.IsCursorCaptureEnabled(cursor);stage=11;session.StartCapture();
         }
@@ -212,7 +494,7 @@ struct Capture : DesktopCursorDetector {
         GdiFlush();
         for(int y=0;y<h;++y)memcpy(row+size_t(y)*width()*4,dib+size_t(y)*dibSize.cx*4,w*4);
     }
-    void copyBackground(ID3D11Texture2D* texture,unsigned char* dest,RECT region){
+    void copyBackground(ID3D11Texture2D* texture,unsigned char* dest,RECT region,const RECT* bounds=nullptr){
         int w=region.right-region.left,h=region.bottom-region.top;
         D3D11_TEXTURE2D_DESC actual{};texture->GetDesc(&actual);
         UINT left=window?0:region.left-monitorRect.left,top=window?0:region.top-monitorRect.top;
@@ -222,11 +504,9 @@ struct Capture : DesktopCursorDetector {
             UINT availableWidth=contentWidth>0?min(actual.Width,(UINT)contentWidth):actual.Width;
             UINT availableHeight=contentHeight>0?min(actual.Height,(UINT)contentHeight):actual.Height;
             if(windowClientOnly){
-                RECT outer{},client{};POINT origin{};
-                if(FAILED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,&outer,sizeof(outer)))&&!GetWindowRect(window,&outer)){clear();return;}
-                if(!CaptureClientBounds(window,&client,&origin)){clear();return;}
-                left=(UINT)max(0L,origin.x-outer.left);
-                top=(UINT)max(0L,origin.y-outer.top);
+                const RECT client=bounds?*bounds:layout.clientBounds(window);
+                left=(UINT)max(0L,client.left);
+                top=(UINT)max(0L,client.top);
                 copyWidth=min(copyWidth,(UINT)max(0L,client.right-client.left));
                 copyHeight=min(copyHeight,(UINT)max(0L,client.bottom-client.top));
             }
@@ -278,14 +558,14 @@ struct Capture : DesktopCursorDetector {
         }
         context->Unmap(staging.get(),0);
     }
-    void copy(ID3D11Texture2D* texture,unsigned char* dest,const PointerSample* sampled=nullptr){
+    void copy(ID3D11Texture2D* texture,unsigned char* dest,const PointerSample* sampled=nullptr,const RECT* bounds=nullptr){
         const auto pointer=deferPointer?PointerSample{}:sampled?*sampled:samplePointer();
         bool useDib=pointer.visible&&!pointer.nativeShape;
         auto entry=recordingSlot>=0&&dxgi&&!deferPointer?&backing[recordingSlot]:nullptr;
         bool restore=entry&&entry->valid&&!moved&&!useDib;
         if(entry)entry->valid=false;
         if(restore)entry->transfer(dest,region,false);
-        else copyBackground(texture,dest,region);
+        else copyBackground(texture,dest,region,bounds);
         if(entry&&!useDib){
             entry->rect={};
             if(pointer.visible){
@@ -307,8 +587,8 @@ struct Capture : DesktopCursorDetector {
         if(!latest||previous.Width!=desc.Width||previous.Height!=desc.Height||previous.Format!=desc.Format){latest=nullptr;desc.Usage=D3D11_USAGE_DEFAULT;desc.CPUAccessFlags=0;desc.BindFlags=0;desc.MiscFlags=0;check_hresult(device->CreateTexture2D(&desc,nullptr,latest.put()));}
         context->CopyResource(latest.get(),texture);
     }
-    void copyWgcFrame(ID3D11Texture2D* texture,unsigned char* dest){
-        if(window){copy(texture,dest);return;}
+    void copyWgcFrame(ID3D11Texture2D* texture,unsigned char* dest,const RECT* bounds=nullptr){
+        if(window){copy(texture,dest,nullptr,bounds);return;}
         cache(texture);
         copy(latest.get(),dest);
     }
@@ -383,16 +663,43 @@ struct Capture : DesktopCursorDetector {
         desktopTime=info.LastPresentTime.QuadPart;moved=false;return 1;
     }
     int read(unsigned char* dest,bool screenshot=false){
-        if(window){if(!IsWindow(window))throw hresult_error(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));if(IsIconic(window))return held(dest);}
+        if(window){if(!IsWindow(window))throw hresult_error(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));if(IsIconic(window))return held(dest);if(!screenshot&&refreshWindow())return 0;}
         if(dxgi){if(!latest||!separatePointer)beginDesktopRead();else beforeTime=0;
             DXGI_OUTDUPL_FRAME_INFO info{};com_ptr<IDXGIResource> resource;HRESULT hr=duplication->AcquireNextFrame(screenshot?100:0,&info,resource.put());if(hr==DXGI_ERROR_WAIT_TIMEOUT)return held(dest);check_hresult(hr);int result=0;
             try{com_ptr<ID3D11Texture2D> texture;if(info.LastPresentTime.QuadPart!=0)texture=resource.as<ID3D11Texture2D>();result=desktopFrame(texture.get(),info,dest,screenshot);}catch(...){duplication->ReleaseFrame();throw;}check_hresult(duplication->ReleaseFrame());return result;
         }
-        auto frame=pool.TryGetNextFrame();if(!frame)return held(dest);
+        auto frame=pool.TryGetNextFrame();
+        if(!screenshot&&pendingWindow){
+            if(frame)releasePending();
+            else frame=std::move(pendingWindow);
+        }
+        if(!frame)return held(dest);
         if(!screenshot&&frame.SystemRelativeTime().count()<resume.wgc){frame.Close();return 0;}
         auto size=frame.ContentSize();if(window){contentWidth=size.Width;contentHeight=size.Height;if(size.Width<1||size.Height<1){frame.Close();return 0;}}
-        try{com_ptr<ID3D11Texture2D> texture;check_hresult(frame.Surface().as<IDirect3DDxgiInterfaceAccess>()->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));copyWgcFrame(texture.get(),dest);moved=false;}catch(...){frame.Close();throw;}
-        frame.Close();if(window&&(size.Width!=poolSize.Width||size.Height!=poolSize.Height)){poolSize=size;pool.Recreate(winDevice,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,poolSize);}return 1;
+        if(window&&!screenshot&&layout.burst&&(size.Width>poolSize.Width||size.Height>poolSize.Height)){
+            frame.Close();
+            size=layout.targetSize(size,initialPoolSize,poolSize);
+            pool.Recreate(winDevice,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
+            poolSize=size;
+            return 0;
+        }
+        try{
+            RECT bounds{};
+            if(window&&windowClientOnly&&!screenshot){
+                bounds=layout.frameBounds(window,size);
+                if(IsRectEmpty(&bounds)){frame.Close();return 0;}
+            }
+            com_ptr<ID3D11Texture2D> texture;check_hresult(frame.Surface().as<IDirect3DDxgiInterfaceAccess>()->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
+            if(window&&windowClientOnly&&!screenshot)layout.observe(bounds,region,size,texture.get());
+            copyWgcFrame(texture.get(),dest,screenshot?nullptr:&bounds);moved=false;
+        }catch(...){frame.Close();throw;}
+        frame.Close();
+        if(window&&!screenshot)size=layout.targetSize(size,initialPoolSize,poolSize);
+        if(window&&(size.Width!=poolSize.Width||size.Height!=poolSize.Height)){
+            pool.Recreate(winDevice,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,size);
+            poolSize=size;
+        }
+        return 1;
     }
     // Separate still-image path. Recording and normal screenshot behavior stay unchanged.
     int readFast(unsigned char* dest,int waitMs,long long after){
@@ -432,6 +739,10 @@ extern "C" __declspec(dllexport) int __cdecl rr_open_window_client(HWND window,i
 }
 extern "C" __declspec(dllexport) int __cdecl rr_open_window(HWND window,int x,int y,int w,int h,int cursor,Capture** result){
     *result=nullptr;if(!window)return E_INVALIDARG;Capture* capture=new Capture();try{capture->init(x,y,w,h,0,cursor!=0,window);*result=capture;return S_OK;}catch(...){int hr=to_hresult();delete capture;return hr;}
+}
+extern "C" __declspec(dllexport) int __cdecl rr_poll_window(Capture* capture){
+    if(!capture)return E_INVALIDARG;
+    try{return capture->pollWindow();}catch(...){return to_hresult();}
 }
 extern "C" __declspec(dllexport) int __cdecl rr_read(Capture* capture,unsigned char* dest,int length){
     if(!capture||length<capture->width()*capture->height()*4)return E_INVALIDARG;
@@ -531,6 +842,7 @@ extern "C" __declspec(dllexport) int __cdecl rr_capture_resume(Capture* capture,
     if(!capture||timestamp<0)return E_INVALIDARG;
     try{
         capture->invalidateBacking();
+        capture->releasePending();
         capture->resume.set(timestamp);
         if(discardCached){
             if(capture->dxgi&&!capture->deferPointer){
@@ -690,3 +1002,8 @@ extern "C" __declspec(dllexport) int __cdecl rr_test_screenshot_frames(){
 #include "HdrGpuConvert.h"
 #include "HlgInput.h"
 #include "GpuVideoPipeline.h"
+
+// Queried on the capture owner thread immediately after a successful window read.
+extern "C" __declspec(dllexport) int __cdecl rr_window_clipped(Capture* c){return c&&c->layout.clipped;}
+extern "C" __declspec(dllexport) int __cdecl rr_hdr_window_clipped(HdrCapture* c){return c&&c->layout.clipped;}
+extern "C" __declspec(dllexport) int __cdecl rr_gpu_window_clipped(GpuVideoPipeline* p){return p&&p->capture&&p->capture->layout.clipped;}
