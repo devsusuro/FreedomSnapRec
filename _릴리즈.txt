@@ -1,5 +1,0 @@
-﻿Freedom SnapRec v1.0.0 · 0.19.067 · Windows x64
-
-FreedomSnapRec은 .NET 10 데스크톱 런타임(x64)이 필요합니다. FreedomSnapRec(Self)는 런타임을 포함합니다. FFmpeg는 프로그램에서 별도로 설치합니다.
-
-FreedomSnapRec requires the .NET 10 Desktop Runtime (x64). FreedomSnapRec(Self) includes the runtime. Install FFmpeg separately through the application.
