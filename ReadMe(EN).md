@@ -14,9 +14,9 @@ Freedom SnapRec records screens and games and takes screenshots on Windows. Run 
 ■ This program is released in two versions: one that includes the Microsoft .NET library and one that does not. To run the version without .NET, you must have the "Microsoft .NET 10 Desktop Runtime (x64)" installed on your PC.
 * Official download page: https://dotnet.microsoft.com/en-us/download/dotnet/10.0
 
-■ This program uses FFmpeg—a well-known codec suite—for recording.
- When you run it, a screen for downloading and specifying the path appears, but if you download it manually :
+■ This program uses FFmpeg—a well-known codec suite—for recording. (Automatic downloader supported)
 
+ If downloading manually,
 * Where to download FFmpeg:
 https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest
 
