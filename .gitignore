@@ -1,0 +1,26 @@
+# Build and IDE output
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pdb
+native/*.obj
+native/*.lib
+native/*.exp
+
+# Local profiles, recordings and diagnostics
+*.ini
+!FreedomSnapRec.example.ini
+!Themes/*.ini
+Recordings/
+QA/
+*.log
+*.source.mp4
+*.source.mkv
+*.wav
+
+# External binaries and generated release packages are provided separately
+tools/
+dist/
+publication/

@@ -1,0 +1,4 @@
+CPU_dupl(4초 될때까지 5f 누락)
+CPU_WGC(4초 될때까지 3f 누락)
+AMD(760m)_dupl(xxx : 훨씬 더 누락됨)
+AMD(760m)_WGC(4초 될때까지 2f 누락) ★BEST
