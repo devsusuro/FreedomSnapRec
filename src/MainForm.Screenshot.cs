@@ -3,7 +3,14 @@ public sealed partial class MainForm
 {
     readonly CameraButton screenshot=new();
     bool capturingScreenshot;
-    bool? recordingStartAfterScreenshot;
+    readonly record struct DeferredRecordingStart(bool SkipDelay,AutoGameRequest? Game,int TargetRevision);
+    DeferredRecordingStart? recordingStartAfterScreenshot;
+    void DeferRecordingStart(bool skipDelay,AutoGameRequest? game,int targetRevision)
+    {
+        // Coalesce repeats for one selection. A new REC may replace a cancelled request.
+        if(recordingStartAfterScreenshot?.TargetRevision!=targetRevision)
+            recordingStartAfterScreenshot=new(skipDelay,game,targetRevision);
+    }
     void FinishScreenshotAcquisition()
     {
         capturingScreenshot=false;
@@ -13,9 +20,14 @@ public sealed partial class MainForm
     }
     void StartAfterScreenshot()
     {
-        if(IsDisposed||Disposing||capturingScreenshot||recordingStartAfterScreenshot is not bool skipDelay)return;
+        if(IsDisposed||Disposing||closingMain||capturingScreenshot||recordingStartAfterScreenshot is not {} pending)return;
         recordingStartAfterScreenshot=null;
-        RecordingCommand(skipDelay,startOnly:true);
+        if(pending.TargetRevision!=recordingTargetRevision||pending.Game.HasValue!=IsAutoGameMode||pending.Game is {} game&&!StillRequested(game,deferred:true))
+        {
+            SetStatus(L.T("delay.cancelled"),showDialog:false);
+            return;
+        }
+        RecordingCommand(pending.SkipDelay,startOnly:true,pending.Game);
     }
     readonly ScreenshotCaptureWorker screenshotCapture=new();
     string? screenshotConfiguration;
@@ -40,13 +52,16 @@ public sealed partial class MainForm
         if(lease is null)SetStatus(L.T("screenshot.queueFull",settings.ScreenshotQueueMemoryMB),showDialog:false,passive:true);
         return lease;
     }
-    async Task CompleteScreenshotSave(Task<string> saving,string messageKey="screenshot.saved")
+    async Task CompleteScreenshotSave(Task<string> saving,string messageKey="screenshot.saved",WindowShotCoverage? coverage=null)
     {
         try
         {
             string path=await saving;
             if(IsDisposed)return;
-            SetStatus(L.T(messageKey)+path,showDialog:false,passive:true);PlayScreenshotSound(path);
+            if(coverage?.UsedPrintWindowFallback==true)messageKey="screenshot.savedViaPrintWindow";
+            string text=L.T(messageKey)+path;
+            if(coverage?.Outside==true)text=L.T("screenshot.offscreen")+" "+text;
+            SetStatus(text,showDialog:false,passive:true);PlayScreenshotSound(path);
         }
         catch(Exception e){if(!IsDisposed)SetStatus(e.Message,L.T("ui.105"),true);}
     }
@@ -63,11 +78,17 @@ public sealed partial class MainForm
     async Task CaptureScreenshotAsync()
     {
         Task<string>? saving=null;ScreenshotSaveQueue.Lease? lease=null;
+        WindowShotCoverage? coverage=null;
         capturingScreenshot=true;
         try
         {
             ResolveDynamicRecordingTarget();
             var request=ScreenshotService.Prepare(settings,area.CaptureArea,inputs["OutputFolder"].Text,B("ScreenshotCursor"),S("CaptureApi"));
+            if(request.Window!=IntPtr.Zero)
+            {
+                coverage=new WindowShotCoverage();
+                request=request with{Coverage=coverage};
+            }
             lease=ReserveScreenshot(ScreenshotSaveQueue.SaveBufferBytes(request));if(lease is null)return;
             RefreshScreenshotButton();SetStatus(L.T("screenshot.capturing"),showDialog:false);area.FlashScreenshot();
             bool cursorOnTop=request.Cursor&&request.Window==IntPtr.Zero&&settings.IncludeAreaWindowInScreenshots;
@@ -83,7 +104,7 @@ public sealed partial class MainForm
         finally{lease?.Dispose();FinishScreenshotAcquisition();}
         // Only image acquisition owns capturingScreenshot; older save completions must
         // never unlock a newer capture that is still reading its frame.
-        if(saving is not null)await CompleteScreenshotSave(saving);
+        if(saving is not null)await CompleteScreenshotSave(saving,coverage:coverage);
     }
     Task<string> QueueScreenshotSave(ScreenshotSaveQueue.Lease lease,ScreenshotRequest request,byte[] pixels,CaptureNameKind? kind=null)
     {

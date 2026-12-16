@@ -3,6 +3,13 @@ using System.Runtime.InteropServices;
 namespace FreedomSnapRec;
 internal static class Native
 {
+    [DllImport("user32.dll")]static extern short GetKeyState(int key);
+    [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+    // Use the queued state while processing messages and the live state on app activation.
+    internal static bool PrintScreenPressed()=>GetKeyState((int)Keys.PrintScreen)<0;
+    internal static bool PrintScreenHeldNow()=>GetAsyncKeyState((int)Keys.PrintScreen)<0;
+    // WinForms ModifierKeys exposes Ctrl, Alt and Shift only.
+    internal static bool WindowsKeyDown()=>GetKeyState((int)Keys.LWin)<0||GetKeyState((int)Keys.RWin)<0;
     [DllImport("user32.dll")] internal static extern bool RegisterHotKey(IntPtr window,int id,uint modifiers,uint key);
     [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr window,int id);
     [DllImport("user32.dll",SetLastError=true)] internal static extern bool SetWindowDisplayAffinity(IntPtr window,uint affinity);

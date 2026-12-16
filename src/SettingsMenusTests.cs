@@ -60,7 +60,7 @@ internal static class SettingsMenusTests
             var size=AppToolTip.Measure(string.Join("\n",Enumerable.Repeat("툴팁 크기 확인 / Tooltip text wraps without clipping",5)));if(size.Height<100||size.Width>740)throw new Exception("Tooltip sizing");
             f.BuildTargetMenu();var menu=Field<ContextMenuStrip>(f,"targetMenu");
             foreach(var item in menu.Items.OfType<ToolStripMenuItem>())if(item.Font.SizeInPoints!=11||item.Height<TextRenderer.MeasureText(item.Text,item.Font).Height)throw new Exception("Target height/font");
-            var windows=menu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag?.ToString()=="Window");typeof(MainForm).GetMethod("PopulateWindows",F)!.Invoke(f,[windows,false,false]);
+            var windows=menu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag?.ToString()=="Window");DialogLayoutTests.LoadTestWindows(f,windows);
             foreach(var item in windows.DropDownItems.OfType<ToolStripMenuItem>())if(item.Font.SizeInPoints!=11||item.GetPreferredSize(Size.Empty).Height<TextRenderer.MeasureText(item.Text,item.Font).Height)throw new Exception("Window submenu");
         });
         Check("Cursor context menu opens the Mouse tab",()=>
@@ -125,7 +125,7 @@ internal static class SettingsMenusTests
             if(!Field<Button>(f,"targetButton").Font.Bold||!items.Select(i=>i.Tag?.ToString()).SequenceEqual(expected)||items.Any(i=>!i.Font.Bold))throw new Exception("Top-level order or weight");
             foreach(var item in items.Where(i=>i.Tag is "Display" or "Window" or "WindowClient" or "GameWindow"))
                 if(item.DropDownItems.OfType<ToolStripMenuItem>().Any(child=>child.Font.Bold))throw new Exception("Secondary weight");
-            var windows=items.Single(i=>i.Tag is "Window");typeof(MainForm).GetMethod("PopulateWindows",F)!.Invoke(f,[windows,false,false]);if(windows.DropDownItems.OfType<ToolStripMenuItem>().Any(i=>i.Font.Bold))throw new Exception("Window entries bold");
+            var windows=items.Single(i=>i.Tag is "Window");DialogLayoutTests.LoadTestWindows(f,windows);if(windows.DropDownItems.OfType<ToolStripMenuItem>().Any(i=>i.Font.Bold))throw new Exception("Window entries bold");
             if(L.T("webcam.onlyNotice")!="<웹캠만 녹화 상태>")throw new Exception("Notice");
         });
         Check("Automatic input format examples, MJPG tie preference and help",()=>

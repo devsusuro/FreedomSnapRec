@@ -53,20 +53,31 @@ internal sealed class D3D12HookConnection : IDisposable
     }
     internal static Task PrepareLegacyHost(string host)=>warmups.GetOrAdd(Path.GetFullPath(host),path=>new Lazy<Task>(()=>
     {
-        if(!File.Exists(path))return Task.CompletedTask;
+        var trace=GameConnectionTiming.PreparationTrace;
+        if(!File.Exists(path)){trace?.Invoke("missing",path,null);return Task.CompletedTask;}
+        trace?.Invoke("scheduled",path,null);
         var info=new ProcessStartInfo(path,"prepare"){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden};
         LegacyAddressCache.Configure(info);
         return Task.Run(async()=>
         {
+            trace?.Invoke("prepare-start",path,null);
             try
             {
                 using var process=Process.Start(info);
-                if(process is null)return;
+                if(process is null){trace?.Invoke("no-process",path,null);return;}
                 try{await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false);}
                 catch(TimeoutException){try{process.Kill();}catch(Exception e)when(e is Win32Exception or InvalidOperationException){Debug.WriteLine(e.Message);}throw;}
-                if(process.ExitCode!=0)Debug.WriteLine($"DirectX preparation failed: {path} ({process.ExitCode})");
+                if(process.ExitCode!=0)
+                {
+                    trace?.Invoke("exit-"+process.ExitCode,path,null);
+                    Debug.WriteLine($"DirectX preparation failed: {path} ({process.ExitCode})");
+                }
             }
-            catch(Exception error)when(error is Win32Exception or IOException or TimeoutException or InvalidOperationException){Debug.WriteLine(error.Message);}
+            catch(Exception error)when(error is Win32Exception or IOException or TimeoutException or InvalidOperationException)
+            {
+                trace?.Invoke(error.GetType().Name,path,null);Debug.WriteLine(error.Message);
+            }
+            finally{trace?.Invoke("prepare-end",path,null);}
         });
     })).Value;
 
@@ -107,20 +118,31 @@ internal sealed class D3D12HookConnection : IDisposable
     D3D12HookConnection(SafeProcessHandle process,EventWaitHandle request,IntPtr window)
     { this.process=process; this.request=request; this.window=window; }
 
-    internal static bool IsCandidate(CaptureWindow target)
+    static readonly string[] GraphicsModules=new[]{"d3d12.dll","D3D12Core.dll","d3d11.dll","d3d10.dll","d3d10_1.dll","d3d9.dll","d3d8.dll","ddraw.dll"};
+    internal static Func<CaptureWindow,bool> CreateMenuFilter()
+    {
+        // One search only. A ready capture source belongs to its individual window.
+        var results=new Dictionary<int,bool>();
+        return target=>IsCandidateCore(target,results);
+    }
+    internal static bool IsCandidate(CaptureWindow target)=>IsCandidateCore(target,null);
+    static bool IsCandidateCore(CaptureWindow target,Dictionary<int,bool>? results)
     {
         if(D3D12GameSource.Available(target))return true;
+        int pid=target.ProcessId;
+        if(results is not null&&results.TryGetValue(pid,out bool found))return found;
         try
         {
-            using var process=Process.GetProcessById(target.ProcessId);
+            using var process=Process.GetProcessById(pid);
+            bool match=false;
             foreach(ProcessModule module in process.Modules)
             {
-                if(new[]{"d3d12.dll","D3D12Core.dll","d3d11.dll","d3d10.dll","d3d10_1.dll","d3d9.dll","d3d8.dll","ddraw.dll"}
-                    .Contains(module.ModuleName,StringComparer.OrdinalIgnoreCase))return true;
+                if(GraphicsModules.Contains(module.ModuleName,StringComparer.OrdinalIgnoreCase)){match=true;break;}
             }
+            if(results is not null)results[pid]=match;
+            return match;
         }
-        catch(Exception e) when(e is Win32Exception or InvalidOperationException or ArgumentException) { }
-        return false;
+        catch(Exception e) when(e is Win32Exception or InvalidOperationException or ArgumentException){return false;}
     }
 
     internal static D3D12HookConnection? Open(Settings settings)
@@ -248,9 +270,19 @@ internal sealed class D3D12HookConnection : IDisposable
     {
         bool starting=action=="start";var timer=Stopwatch.StartNew();
         int limit=starting?GameConnectionTiming.RequireRemaining():GameConnectionTiming.CleanupMilliseconds;
-        if(starting)try{PrepareLegacyHost(legacyHost!).WaitAsync(TimeSpan.FromMilliseconds(limit)).GetAwaiter().GetResult();}
-            catch(TimeoutException){throw new TimeoutException(L.T("capture.game.connectTimeout"));}
         int Left()=>Math.Max(0,limit-(int)timer.ElapsedMilliseconds);
+        if(starting)
+        {
+            var trace=GameConnectionTiming.PreparationTrace;
+            trace?.Invoke("wait-start",legacyHost!,limit);
+            try{PrepareLegacyHost(legacyHost!).WaitAsync(TimeSpan.FromMilliseconds(limit)).GetAwaiter().GetResult();}
+            catch(TimeoutException)
+            {
+                trace?.Invoke("wait-timeout",legacyHost!,Left());
+                throw new TimeoutException(L.T("capture.game.connectTimeout"));
+            }
+            finally{trace?.Invoke("wait-end",legacyHost!,Left());}
+        }
         if(Left()==0)throw new TimeoutException(L.T("capture.game.connectTimeout"));
         var info=new ProcessStartInfo(legacyHost!) {UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardError=true,WindowStyle=ProcessWindowStyle.Hidden};

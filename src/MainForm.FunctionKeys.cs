@@ -7,33 +7,81 @@ public sealed partial class MainForm
         {
             if(NotificationForm.FilterDismissKey(ref message))return true;
             if(owner.IsDisposed)return false;
-            if(owner.FilterMoveOnlyOwnerInput(ref message))return true;
-            if(HotkeyBox.TryCaptureTab(ref message))return true;
+            bool blocked=owner.FilterMoveOnlyOwnerInput(ref message);
             if(message.Msg is not (0x100 or 0x101 or 0x104 or 0x105))
             {
-                if(!owner.IsFunctionKeySurface(Form.ActiveForm))owner.localPrintScreenDown=false;
-                return false;
+                // Closing a child form can briefly leave ActiveForm null with the key still held.
+                if(owner.localPrintScreenDown is not null&&Form.ActiveForm is null&&!Native.PrintScreenPressed())
+                    owner.localPrintScreenDown=null;
+                return blocked;
             }
             var key=(Keys)message.WParam.ToInt32();
-            if(Form.ActiveForm is MessageLogForm && Control.ModifierKeys==Keys.None && key is Keys.Home or Keys.End)return false;
-            if(owner.IsMessageSurface(Form.ActiveForm)&&Control.ModifierKeys==Keys.None&&key is Keys.Enter or Keys.Escape or Keys.Space)return false;
             bool repeat=(message.LParam.ToInt64()&(1L<<30))!=0;
+            if(key==Keys.PrintScreen&&owner.externalPress)
+            {
+                // Editors and the selector also accept a release without a preceding press.
+                // Ignore the entire inherited press, but let a fresh down start a new one.
+                bool released=message.Msg is 0x101 or 0x105;
+                if(released||!repeat)owner.externalPress=false;
+                if(released||repeat)return true;
+            }
+            if(blocked)
+            {
+                if(key==Keys.PrintScreen)owner.ObserveOtherPrintScreen(message.Msg,repeat);
+                return true;
+            }
+            if(HotkeyBox.TryCaptureTab(ref message))return true;
+            var active=Form.ActiveForm;
+            if(active is MessageLogForm && Control.ModifierKeys==Keys.None && key is Keys.Home or Keys.End)return false;
+            if(owner.IsMessageSurface(active)&&Control.ModifierKeys==Keys.None&&key is Keys.Enter or Keys.Escape or Keys.Space)return false;
             if(owner.ConsumeCompactShortcutRelease(message.Msg,key,repeat))return true;
             if(owner.ConsumeMenuShortcutRelease(message.Msg,key,repeat))return true;
             key|=Control.ModifierKeys;
             if(owner.HandleSettingsDrawingKey(message.Msg,key,repeat))return true;
-            if(owner.IsFunctionKeySurface(Form.ActiveForm))
+            if(owner.IsFunctionKeySurface(active))
             {
                 if(owner.HandleLocalKeyMessage(message.Msg,key,repeat))return true;
             }
-            else owner.localPrintScreenDown=false;
+            else if((key&Keys.KeyCode)==Keys.PrintScreen)owner.ObserveOtherPrintScreen(message.Msg,repeat);
             if(message.Msg!=0x100)return false;
             if(key==(Keys.Shift|Keys.Tab))return NumericInputBehavior.MoveBack(message.HWnd);
             return key==Keys.Tab&&NumericInputBehavior.MoveForwardInMain(message.HWnd);
         }
     }
     bool selectingRecordingArea;
-    bool localPrintScreenDown;
+    // null means no press was seen. Otherwise remember whether that press was handled.
+    bool? localPrintScreenDown;
+    bool externalPress;
+    bool printScreenDeactivated;
+    void ObserveOtherPrintScreen(int message,bool repeat)
+    {
+        // Let the editor receive the key, but never replay its release as a local command.
+        if(message is 0x101 or 0x105)ClearPrintScreenPress();
+        else if(!repeat||localPrintScreenDown is null)localPrintScreenDown=false;
+    }
+    void ClearPrintScreenPress()
+    {
+        externalPress=false;
+        localPrintScreenDown=null;
+        if(heldMenuKey==Keys.PrintScreen)heldMenuKey=Keys.None;
+        if(heldCompactKey==Keys.PrintScreen)heldCompactKey=Keys.None;
+        settingsDrawingHeld.Remove(Keys.PrintScreen);
+    }
+    void UpdatePrintScreenActivation(bool active)
+    {
+        if(!active){printScreenDeactivated=true;return;}
+        bool returning=printScreenDeactivated;
+        printScreenDeactivated=false;
+        bool owned=localPrintScreenDown.HasValue||heldMenuKey==Keys.PrintScreen||
+            heldCompactKey==Keys.PrintScreen||settingsDrawingHeld.Contains(Keys.PrintScreen);
+        // A topmost window can repeat activation after physical release but before KeyUp.
+        // Preserve the original handler's claim until KeyUp or an actual app switch.
+        if(!returning&&(externalPress||owned))return;
+        // The release may have gone to a different application.
+        if(!Native.PrintScreenHeldNow()){ClearPrintScreenPress();return;}
+        // A key already down on activation belongs to the previous app unless we hold it.
+        externalPress=!owned;
+    }
     readonly Dictionary<Keys,int> localBindings=new();
     internal bool IsFunctionKeySurface(Form? active)=>active==this||active==area||drawingController?.Owns(active)==true||IsMessageSurface(active);
     sealed class TargetMenuRenderer:ToolStripProfessionalRenderer
@@ -65,7 +113,7 @@ public sealed partial class MainForm
     }
     void RefreshLocalShortcuts()
     {
-        localBindings.Clear();localPrintScreenDown=false;RefreshEffectiveDrawingClearShortcut();
+        localBindings.Clear();RefreshEffectiveDrawingClearShortcut();
         var keys=LocalTargetShortcutKeys.Concat(new[]{"MinimizeKey","CaptionPositionKey"}).ToArray();
         for(int i=0;i<keys.Length;i++)
         {
@@ -79,26 +127,42 @@ public sealed partial class MainForm
     internal bool HandleLocalKeyMessage(int message,Keys key,bool repeat)
     {
         if(ConsumeCompactShortcutRelease(message,key,repeat)||ConsumeMenuShortcutRelease(message,key,repeat))return true;
-        if(LocalShortcutsBlocked)return false;
         bool released=message is 0x101 or 0x105;
         bool printScreen=(key&Keys.KeyCode)==Keys.PrintScreen;
+        if(LocalShortcutsBlocked)
+        {
+            // Editing can end between the press and its release.
+            if(printScreen)ObserveOtherPrintScreen(message,repeat);
+            return false;
+        }
         if(released)
         {
             if(!printScreen)return false;
-            if(localPrintScreenDown){localPrintScreenDown=false;return true;}
+            if(localPrintScreenDown is bool consumed){localPrintScreenDown=null;return consumed;}
             // Some keyboards deliver only the release. Its previous-state bit
             // is normally set even though this is the first message we saw.
             repeat=false;
         }
         else if(message is not (0x100 or 0x104))return false;
+        if(printScreen)
+        {
+            if(repeat&&localPrintScreenDown is bool consumed)return consumed;
+            if(!released)localPrintScreenDown=false;
+            if(Native.WindowsKeyDown())return false;
+        }
         Control? focused=Form.ActiveForm?.ActiveControl;while(focused is ContainerControl container&&container.ActiveControl is not null)focused=container.ActiveControl;
         if(!IsMessageSurface(Form.ActiveForm)&&focused is not TextBoxBase {ReadOnly:false}&&focused is not ComboBox {DropDownStyle:ComboBoxStyle.DropDown}&&drawingController?.HandleHistoryKey(key)==true)return true;
-        if(TryOpenMenuShortcut(key,repeat,released)||TryToggleCompactShortcut(key,repeat,released))return true;
+        if(TryOpenMenuShortcut(key,repeat,released)||TryToggleCompactShortcut(key,repeat,released))
+        {
+            if(printScreen)localPrintScreenDown=null; // Each owns its matching release.
+            return true;
+        }
         if(!localBindings.TryGetValue(key,out int index))return false;
         bool handled=index>=LocalTargetShortcutKeys.Length
             ? HandleWindowShortcut(Form.ActiveForm,key,repeat)
             : repeat||InvokeTargetAction(index);
-        if(handled&&printScreen&&!repeat)localPrintScreenDown=!released;
+        // A command can pump messages and receive its release before returning.
+        if(printScreen&&!released&&localPrintScreenDown.HasValue)localPrintScreenDown=handled;
         return handled;
     }
     internal bool HandleWindowShortcut(Form? active,Keys key,bool repeat)
@@ -170,7 +234,8 @@ public sealed partial class MainForm
         if(TargetBusy)return;
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         if(!Visible)Show();Activate();
-        _ = RefreshGameMenuCandidates();windowHighlight.Prepare();BuildTargetMenu();area.Hide();targetMenu.Show(targetButton,new Point(0,targetButton.Height));
+        if(submenu is null or "GameWindow")_ = RefreshGameMenuCandidates();
+        windowHighlight.Prepare();BuildTargetMenu();area.Hide();targetMenu.Show(targetButton,new Point(0,targetButton.Height));
         if(submenu is not null&&targetMenu.Items.Cast<ToolStripItem>().OfType<ToolStripMenuItem>().FirstOrDefault(i=>i.Tag?.ToString()==submenu) is {} item){item.Select();item.ShowDropDown();}
     }
     static void EnlargeTargetItems(ToolStripItemCollection items)
@@ -178,8 +243,9 @@ public sealed partial class MainForm
         foreach(var item in items.OfType<ToolStripMenuItem>())
         {
             item.AutoSize=true;if(item is TargetMenuItem tall)tall.DoubleHeight=true;item.TextAlign=ContentAlignment.MiddleLeft;item.ImageAlign=ContentAlignment.MiddleCenter;
+            if(!item.HasDropDownItems)continue;
             item.DropDown.Renderer=new TargetMenuRenderer();
-            if(item.HasDropDownItems)EnlargeTargetItems(item.DropDownItems);
+            EnlargeTargetItems(item.DropDownItems);
         }
     }
 }

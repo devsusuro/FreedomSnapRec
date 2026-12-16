@@ -5,10 +5,26 @@ public sealed partial class MainForm
     const int ObservedKeyMessage=0x8032;
     GlobalKeyObserver? keyObserver;int keyEpoch;bool keyObserverErrorShown;
     [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int message,IntPtr w,IntPtr l);
+    internal GlobalKeyObserver UseSimulatedKeyObserver()
+    {
+        if(!preview||keyObserver!=null)throw new InvalidOperationException("An unused preview window is required.");
+        return AttachKeyObserver(simulate:true);
+    }
+    GlobalKeyObserver AttachKeyObserver(bool simulate)
+    {
+        var handle=Handle;
+        void Post(int id,int epoch)=>PostMessage(handle,ObservedKeyMessage,(IntPtr)id,(IntPtr)epoch);
+        var observer=simulate?GlobalKeyObserver.ForSimulation(Post):new GlobalKeyObserver(Post);
+        observer.Configure([],keyEpoch);
+        keyObserver=observer;
+        Disposed+=(_,_)=>observer.Dispose();
+        keyObserverErrorShown=false;
+        return observer;
+    }
     bool EnsureKeyObserver()
     {
         if(keyObserver is not null)return true;
-        try{var handle=Handle;keyObserver=new((id,epoch)=>PostMessage(handle,ObservedKeyMessage,(IntPtr)id,(IntPtr)epoch));keyObserver.Configure([],keyEpoch);Disposed+=(_,_)=>keyObserver?.Dispose();keyObserverErrorShown=false;return true;}
+        try{AttachKeyObserver(simulate:false);return true;}
         catch(Exception error){if(!keyObserverErrorShown){keyObserverErrorShown=true;SetStatus(L.T("hotkeys.observerFailed",error.Message),forceDialog:true);}return false;}
     }
     void SuspendObservedKeys(){keyEpoch++;keyObserver?.Configure([],keyEpoch);if(keyObserver is not null){keyObserver.EscapeEnabled=false;keyObserver.ConfigureDrawingClear(null);}}

@@ -14,7 +14,7 @@ public sealed partial class DirectRecordingSession
  internal Action<GpuVideoEncoder>? GpuRestoreForTest{get;set;}
  void CaptureGpuFrames()
  {
-  var gpu=gpuVideo!;IFrameSource? compatible=null;bool usableImage=false,began=false;var location=settings.Area.Location;long nextFrame=0,forced=0,appliedResume=0;TimeSpan previous=TimeSpan.Zero;bool hasFrame=false;
+  var gpu=gpuVideo!;IFrameSource? compatible=null;bool usableImage=false,began=false,probing=false;var location=settings.Area.Location;long nextFrame=0,forced=0,appliedResume=0;TimeSpan previous=TimeSpan.Zero;bool hasFrame=false;
   try
   {
    using var meter=new FpsOverlayMeter();
@@ -24,6 +24,8 @@ public sealed partial class DirectRecordingSession
    byte[]? pixels=null,readPixels=null;
    bool discardedRead=false,uploadedBackgroundHasCursor=false,uploadPending=false;
    bool captureClosed=false,reopenCompatible=false;
+   bool restoreAfterMove=false;
+   long restoreAt=0,probeDeadline=0;
    var displayRecovery=DisplayCaptureRecovery.Applies(settings)&&GpuCaptureForTest is null?new DisplayCaptureRecovery(settings.Area,RecordingMilliseconds):null;
    if(GpuCaptureForTest is null)
    {
@@ -85,8 +87,36 @@ public sealed partial class DirectRecordingSession
     else GpuOverlayOnlyFrames++;
     submitted++;
    }
+   // A move across adapters can force uploads. Keep that input running
+   // until the GPU has supplied a frame for the same location and epoch.
+   void CancelProbe()
+   {
+    if(!probing)return;
+    gpu.EndCapture();probing=false;
+   }
+   bool TryDirectFrame()
+   {
+    long now=Environment.TickCount64;
+    try
+    {
+     if(!probing)
+     {
+      if(restoreAt==0||now<restoreAt)return false;
+      restoreAt=0; // One attempt per settled move.
+      var candidate=settings.Snapshot();candidate.Area=new(location,settings.Area.Size);
+      if(!gpu.SupportsArea(candidate))return false;
+      probing=true;
+      gpu.BeginCapture(candidate);
+      probeDeadline=Environment.TickCount64+400;
+     }
+     if(now<probeDeadline)return gpu.ReadCapture()==1;
+    }
+    catch(Exception error) when(DisplayCaptureRecovery.IsOpenError(error)){Debug.WriteLine(error);}
+    CancelProbe();return false;
+   }
    void CloseLostDisplay(bool useCompatible)
    {
+    CancelProbe();restoreAfterMove=false;restoreAt=0;
     displayRecovery!.Lost();
     reopenCompatible=useCompatible;
     compatible?.Dispose();compatible=null;
@@ -98,7 +128,7 @@ public sealed partial class DirectRecordingSession
     audio?.ThrowIfFailed();if(encoder.HasExited)throw new IOException(L.T("ui.149"));
     Point requested;bool paused;long readEpoch,resume;
     lock(gate){requested=requestedArea.Location;paused=Paused;readEpoch=screenPauseEpoch;resume=screenResumedAt;}
-    if(paused){Thread.Sleep(20);continue;}
+    if(paused){CancelProbe();Thread.Sleep(20);continue;}
     if(settings.CaptureTarget=="Window")
     {
      if(WindowCapture.TryTargetBounds(new IntPtr(settings.CaptureWindowHandle),settings.CaptureWindowClientOnly,out var bounds)&&bounds.Location!=location)
@@ -106,6 +136,7 @@ public sealed partial class DirectRecordingSession
     }
     else if(requested!=location)
     {
+     CancelProbe();
      location=requested;displayRecovery?.Move(new(location,settings.Area.Size));pending=true;
      if(!captureClosed)
      {
@@ -115,12 +146,15 @@ public sealed partial class DirectRecordingSession
        else try{gpu.MoveCapture(requested);}catch(IOException)
        {
         if(began){gpu.EndCapture();began=false;}
+        // Desktop Duplication cannot open the same output twice here.
+        restoreAfterMove=!IsHdr&&settings.CaptureTarget=="Rectangle"&&settings.CaptureApi=="WindowsGraphicsCapture";
         var copy=settings.Snapshot();copy.Area=new(requested,settings.Area.Size);copy.Cursor=false;
         compatible=BuildFrameSource(copy,moving:true,hasPriorCanvas:ready);readPixels??=new byte[settings.Area.Width*settings.Area.Height*(IsHdr?8:4)];usableImage=false;
        }
       }
       catch(Exception e) when(ready&&displayRecovery is not null&&DisplayCaptureRecovery.IsOpenError(e))
       {Debug.WriteLine(e);CloseLostDisplay(useCompatible:true);}
+      if(restoreAfterMove)restoreAt=Environment.TickCount64+240;
      }
     }
     if(ready&&displayRecovery?.Expired==true){sourceStopReason=L.T("capture.displayDisconnected");Stop();break;}
@@ -145,15 +179,20 @@ public sealed partial class DirectRecordingSession
      catch(Exception e) when(DisplayCaptureRecovery.IsOpenError(e)){Debug.WriteLine(e);}
     }
     int hr=0;
+    bool fromProbe=false;
+    IFrameSource? retired=null;
     try
     {
      if(!targetChanged&&!captureClosed&&resume!=appliedResume)
      {
+      CancelProbe();
       if(began)gpu.DiscardCaptureBefore(resume,keepPrevious:usableImage);
       else compatible?.ResumeCapture(resume,discardedRead);
       appliedResume=resume;discardedRead=false;
      }
      if(targetChanged)hr=DisplayCaptureRecovery.AccessLost;
+     else if(restoreAfterMove&&ready&&!captureClosed&&compatible is not null&&displayRecovery?.Pending!=true&&TryDirectFrame())
+     {hr=1;fromProbe=true;}
      else if(!captureClosed)hr=compatible is DesktopFrameSource desktop
          ?desktop.ReadRecordingBuffer(readPixels!,retainCanvas:false)
          :compatible is not null?compatible.Read(readPixels!):GpuCaptureForTest is {} capture?capture(gpu):gpu.ReadCapture();
@@ -170,7 +209,7 @@ public sealed partial class DirectRecordingSession
     lock(gate)
     {
      if(cancellation.IsCancellationRequested)break;
-     validRead=!Paused&&readEpoch==screenPauseEpoch;
+     validRead=!Paused&&readEpoch==screenPauseEpoch&&(!fromProbe||requestedArea.Location==location);
      if(!validRead)
      {
       discardedRead=true;
@@ -178,6 +217,12 @@ public sealed partial class DirectRecordingSession
      }
      else if(hr==1)
      {
+      if(fromProbe)
+      {
+       retired=compatible;compatible=null;
+       probing=restoreAfterMove=uploadPending=discardedRead=false;began=true;
+       pixels=readPixels=null;
+      }
       if(began)gpu.AcceptCapture();
       else if(compatible is not null)
       {
@@ -194,6 +239,8 @@ public sealed partial class DirectRecordingSession
      }
      time=clock.Elapsed;
     }
+    retired?.Dispose();
+    if(!validRead)CancelProbe();
     if(hr==1&&validRead&&!clippingReported&&settings.CaptureTarget=="Window"&&settings.CaptureWindowClientOnly)
         CheckWindowClipping(began?gpu.WindowClipped:compatible?.WindowClipped==true);
     else if(hr==0&&validRead&&clippingSince.HasValue)CheckWindowClipping();
@@ -279,7 +326,7 @@ public sealed partial class DirectRecordingSession
   catch(Exception error){first.TrySetException(error);cancellation.Cancel();throw;}
   finally
   {
-   try{try{compatible?.Dispose();}finally{try{if(began)gpu.EndCapture();GpuMemoryStats=gpu.Stats();}finally{gpu.Dispose();}}}finally{gpuVideo=null;frames.Writer.TryComplete();framePool.Clear();captureFinished.TrySetResult();try{encoder!.StandardInput.Close();}catch{}}
+   try{try{compatible?.Dispose();}finally{try{if(began||probing)gpu.EndCapture();GpuMemoryStats=gpu.Stats();}finally{gpu.Dispose();}}}finally{gpuVideo=null;frames.Writer.TryComplete();framePool.Clear();captureFinished.TrySetResult();try{encoder!.StandardInput.Close();}catch{}}
   }
  }
 

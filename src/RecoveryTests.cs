@@ -61,6 +61,28 @@ internal static class RecoveryTests
             if(!TimeSpan.TryParse(duration,System.Globalization.CultureInfo.InvariantCulture,out var hold)||
                 hold.TotalSeconds<3.49)throw new Exception("Final picture does not cover the recovered audio");
         });
+        await Check("Final save distinguishes error headers from warnings, titles and progress",()=>
+        {
+            string[] bad=["[error] File ended prematurely","frame=18\r[matroska @ 000001abc] [error] short read",
+                "[in#0 @ 0xAB] [decoder @ f1] [fatal] invalid packet","[info] start\r\n[panic] stop"];
+            string[] good=["","[warning] Guessed channel layout: stereo","[info] title : [error] example",
+                "[mp4 @ 0xabc] [warning] [fatal] is part of a file name","frame=11\r[info] muxed"];
+            if(!bad.All(FinalRecordingMux.ReportedFailure)||good.Any(FinalRecordingMux.ReportedFailure)||
+                !FinalRecordingMux.FailedErrorOnly(0,"short read")||FinalRecordingMux.FailedErrorOnly(0,"\r\n")||
+                !FinalRecordingMux.FailedErrorOnly(1,""))throw new Exception("FFmpeg severity or status");
+            return Task.CompletedTask;
+        });
+        await Check("A truncated recording cannot pass normal remuxing but its source remains recoverable",async()=>
+        {
+            string folder=Folder("normal-save-cut"),video=await Video(folder);
+            using(var file=File.OpenWrite(video))file.SetLength(file.Length*3/5);
+            string hash=Hash(video),target=Path.Combine(folder,"staged.mp4");
+            bool failed=false;
+            try{await FinalRecordingMux.RunForSave(["-hide_banner","-nostdin","-n","-i",video,"-map","0:v:0","-c:v","copy",target],_=>{});}
+            catch(IOException){failed=true;}
+            if(!failed||!File.Exists(video)||Hash(video)!=hash||RecordingRecovery.Scan(folder).Count!=1)
+                throw new Exception("Truncated input accepted or original unavailable");
+        });
         await Check("Final video guard rejects an audio-only MP4 and accepts an MP4 with video",async()=>
         {
             string f=Folder("require-final-video"),audio=Path.Combine(f,"no-video.mp4");

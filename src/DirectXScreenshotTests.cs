@@ -8,9 +8,28 @@ internal static class DirectXScreenshotTests
     static void Require(bool value,string why){if(!value)throw new IOException(why);}
     static void Pump()=>Application.DoEvents();
     static void Wait(Task task){var clock=Stopwatch.StartNew();while(!task.IsCompleted&&clock.ElapsedMilliseconds<30000){Pump();Thread.Sleep(10);}Require(task.IsCompleted,"UI capture timed out");task.GetAwaiter().GetResult();}
-    internal static void Run(string root,bool focused=false)
+    internal static void Run(string root,bool focused=false,bool prewarm=false)
     {
-        Directory.CreateDirectory(root);L.Load("ko-KR");var results=new List<object>();
+        Directory.CreateDirectory(root);
+        var events=new System.Collections.Concurrent.ConcurrentQueue<object>();
+        var clock=Stopwatch.StartNew();
+        GameConnectionTiming.PreparationTrace=(phase,path,remainingMs)=>
+            events.Enqueue(new{elapsedMs=clock.Elapsed.TotalMilliseconds,phase,host=Path.GetFileName(path),remainingMs});
+        try
+        {
+            if(prewarm)D3D12HookConnection.Warmup();
+            RunCases(root,focused);
+        }
+        finally
+        {
+            GameConnectionTiming.PreparationTrace=null;
+            File.WriteAllText(Path.Combine(root,"directx-preparation.json"),JsonSerializer.Serialize(
+                new{prewarm,workMs=GameConnectionTiming.WorkMilliseconds,events=events.ToArray()},new JsonSerializerOptions{WriteIndented=true}));
+        }
+    }
+    static void RunCases(string root,bool focused)
+    {
+        L.Load("ko-KR");var results=new List<object>();
         void Check(string name,Action action){try{action();results.Add(new{name,passed=true});}catch(Exception e){results.Add(new{name,passed=false,error=e.ToString()});Environment.ExitCode=1;}File.WriteAllText(Path.Combine(root,"results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));}
         Settings Config()=>new(Path.Combine(root,Guid.NewGuid()+".ini")){OutputFolder=root,ToolsFolder=Path.GetFullPath("outputs/FreedomSnapRec/tools"),CaptureTarget="GameWindow",CaptureWindowClientOnly=true,Codec="HEVC",H265SoftwareEncoder="x265",EncodingMode="Direct",DirectEncoder="CPU",SystemAudio=false,Microphone=false,Webcam=false,Cursor=false};
         Check("Hotkey default / INI persistence / unique registered ID",()=>{
@@ -99,30 +118,81 @@ internal static class DirectXScreenshotTests
     }
     static void Ui(Settings s,IntPtr window,string root,Action<string,Action> check)
     {
-        check("UI hotkey, screenshot button, target unchanged and duplicate suppression",()=>{
+        check("UI hotkey and button save three images, defer REC until acquisition but allow it during save",()=>{
+            s=s.Snapshot();
+            var shots=new ScreenshotTestFiles(s,root);
             s.CaptureTarget="Rectangle";s.StartKey=s.ScreenshotKey=s.PauseKey=s.HideKey="";
             using var form=new MainForm(s,preview:true);form.Show();form.ForegroundWindowSource=()=>window;
             var inputs=(Dictionary<string,Control>)typeof(MainForm).GetField("inputs",Flags)!.GetValue(form)!;
             Require(inputs.ContainsKey("DirectXScreenshotKey"),"Missing hotkey control");Require(inputs["DirectXScreenshotKey"].Parent!.Top<inputs["ActiveWindowScreenshotKey"].Parent!.Top,"Wrong row order");
-            var registered=new List<int>();form.RegisterHotkey=(_,id,_,_)=>{registered.Add(id);return true;};
+            form.RegisterHotkey=(_,_,_,_)=>true;
             var method=typeof(MainForm).GetMethod("ShortcutId",BindingFlags.Static|BindingFlags.NonPublic)!;Require((int)method.Invoke(null,["DirectXScreenshotKey",99])! ==30,"Hotkey ID");
             var request=typeof(MainForm).GetMethod("RequestDirectXScreenshot",Flags)!;
-            var hotkeyMessage=Message.Create(form.Handle,0x312,(IntPtr)30,IntPtr.Zero);typeof(MainForm).GetMethod("WndProc",Flags)!.Invoke(form,[hotkeyMessage]);var first=form.ScreenshotTask!;Require(first is not null,"Hotkey dispatch failed");request.Invoke(form,[false]);Require(ReferenceEquals(first,form.ScreenshotTask),"Duplicate request");Wait(first!);
+            var hotkeyMessage=Message.Create(form.Handle,0x312,(IntPtr)30,IntPtr.Zero);
+            typeof(MainForm).GetMethod("WndProc",Flags)!.Invoke(form,[hotkeyMessage]);
+            var first=form.ScreenshotTask??throw new IOException("Hotkey dispatch failed");
+            request.Invoke(form,[false]);
+            Require(ReferenceEquals(first,form.ScreenshotTask),"Duplicate request");
+            Wait(first);shots.RequireNext(s.ScreenshotFormat);
             Require(s.CaptureTarget=="Rectangle"&&s.CaptureWindowHandle==window.ToInt64(),"Global DX capture changed selected target");
+
             s.CaptureTarget="GameWindow";typeof(MainForm).GetMethod("RefreshScreenshotButton",Flags)!.Invoke(form,null);
             var button=(Button)typeof(MainForm).GetField("screenshot",Flags)!.GetValue(form)!;Require(button.Enabled,"Game screenshot disabled");
-            typeof(MainForm).GetMethod("RequestScreenshot",Flags)!.Invoke(form,null);Wait(form.ScreenshotTask!);
+            button.PerformClick();
+            var second=form.ScreenshotTask??throw new IOException("Screenshot button did not dispatch");
+            Require(second!=first,"Screenshot button reused old task");
+            Wait(second);shots.RequireNext(s.ScreenshotFormat);
+
+            using var resume=new ManualResetEventSlim();
+            using var saveEntered=new ManualResetEventSlim();
+            using var allowSave=new ManualResetEventSlim();
             var fake=new FakeSession();form.RecordingSessionFactory=_=>fake;
-            var pending=new TaskCompletionSource();form.ScreenshotTask=pending.Task;typeof(MainForm).GetField("capturingScreenshot",Flags)!.SetValue(form,true);
-            typeof(MainForm).GetMethod("ToggleRecording",Flags)!.Invoke(form,null);Require(!fake.Active,"Recording raced screenshot");
-            typeof(MainForm).GetField("capturingScreenshot",Flags)!.SetValue(form,false);pending.SetResult();
-            var deadline=Stopwatch.StartNew();while(!fake.Active&&deadline.ElapsedMilliseconds<4000){Pump();Thread.Sleep(10);}Require(fake.Active,"Deferred recording was lost");fake.Stop();form.Close();
+            form.DirectXFrameSource=(draft,reserve,token)=>{
+                Require(resume.Wait(10000,token),"Acquisition gate timed out");
+                var frame=DirectXScreenshot.Read(draft,reserve,token);
+                fake.FrameReady=true;
+                return frame;
+            };
+            form.screenshotSaves=new ScreenshotSaveQueue((request,pixels,when)=>{
+                saveEntered.Set();
+                Require(allowSave.Wait(12000),"Save gate timed out");
+                return ScreenshotService.Save(request,pixels,when);
+            });
+            request.Invoke(form,[true]);
+            var pending=form.ScreenshotTask;
+            try
+            {
+                Require(pending is { IsCompleted:false }&&pending!=second,"No pending screenshot");
+                typeof(MainForm).GetMethod("ToggleRecording",Flags)!.Invoke(form,null);
+                Pump();
+                Require(!fake.Active,"Recording raced screenshot");
+                resume.Set();
+                var deadline=Stopwatch.StartNew();
+                while((!fake.Active||!saveEntered.IsSet)&&!pending!.IsCompleted&&deadline.ElapsedMilliseconds<6000){Pump();Thread.Sleep(10);}
+                // A failed acquisition can legitimately unblock REC without producing a file.
+                Require(saveEntered.IsSet,"Third screenshot never reached the save queue");
+                Require(!fake.StartedBeforeFrame,"REC started before the frame was ready");
+                Require(fake.Active&&!pending!.IsCompleted&&form.screenshotSaves.PendingCount==1,"REC did not start while saving was blocked");
+                shots.RequireUnchanged();
+            }
+            finally
+            {
+                resume.Set();allowSave.Set();
+                if(pending is not null)Wait(pending);
+                if(fake.Active)fake.Stop();
+            }
+            shots.RequireNext(s.ScreenshotFormat);
+            Require(form.screenshotSaves.PendingCount==0&&form.screenshotSaves.UsedBytes==0,"Save queue did not drain");
+            form.Close();
         });
     }
     sealed class FakeSession:IRecordingSession
     {
         public bool Active{get;private set;}public bool Paused=>false;public bool Finalizing=>false;public int Frames=>0;public TimeSpan Elapsed=>TimeSpan.Zero;
         public event Action<string>? Message{add{}remove{}}public event Action<bool,string>? Completed;
-        public void Start()=>Active=true;public void Stop(){Active=false;Completed?.Invoke(true,"");}public void TogglePause(){}public void MoveArea(Rectangle area){}public void Dispose()=>Active=false;
+        public volatile bool FrameReady;
+        public bool StartedBeforeFrame{get;private set;}
+        public void Start(){StartedBeforeFrame|=!FrameReady;Active=true;}
+        public void Stop(){Active=false;Completed?.Invoke(true,"");}public void TogglePause(){}public void MoveArea(Rectangle area){}public void Dispose()=>Active=false;
     }
 }

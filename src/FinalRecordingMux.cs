@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -9,6 +10,27 @@ internal sealed class FinalRecordingMux
 {
     static readonly TimeSpan DefaultIdleLimit=TimeSpan.FromSeconds(60);
     long lastProgress=Stopwatch.GetTimestamp();
+
+    // A demuxer can report a premature end at error level and still return 0,
+    // even with -xerror. Match only a log prefix, never a title or message body.
+    static readonly Regex ErrorLevel=new(
+        @"(?:^|[\r\n])[ \t]*(?:\[[^\]\r\n]* @ (?:0x)?[0-9a-f]+\][ \t]*)*\[(?:error|fatal|panic)\](?:[ \t\r\n]|$)",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
+
+    internal static bool ReportedFailure(string log)=>ErrorLevel.IsMatch(log);
+
+    // For -v error probes, even untagged stderr is significant.
+    internal static bool FailedErrorOnly(int code,string log)=>code!=0||!string.IsNullOrWhiteSpace(log);
+
+    // Recovery intentionally keeps its own policy for salvageable partial files.
+    internal static async Task RunForSave(IEnumerable<string> arguments,Action<string>? recordLog=null)
+    {
+        bool errorsOnly=recordLog is null;
+        var result=await Run(["-loglevel",errorsOnly?"error":"level+info","-xerror",..arguments]).ConfigureAwait(false);
+        recordLog?.Invoke(result.Log);
+        if(errorsOnly?FailedErrorOnly(result.Code,result.Log):result.Code!=0||ReportedFailure(result.Log))
+            throw new IOException(result.Log);
+    }
 
     internal static async Task RequireVideo(string path)
     {
@@ -26,6 +48,9 @@ internal sealed class FinalRecordingMux
         {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true
         };
+        // Keep severity tags readable even if the launching console forces ANSI colors.
+        info.Environment.Remove("AV_LOG_FORCE_COLOR");
+        info.Environment["AV_LOG_FORCE_NOCOLOR"]="1";
         info.ArgumentList.Add("-progress");
         info.ArgumentList.Add("pipe:1");
         foreach(string argument in arguments)info.ArgumentList.Add(argument);

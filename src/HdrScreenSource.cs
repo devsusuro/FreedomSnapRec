@@ -29,7 +29,14 @@ internal sealed class HdrScreenSource:DirectRecordingSession.IFrameSource
         int hr=s.CaptureTarget=="Window"
             ?rr_hdr_open_window(new IntPtr(s.CaptureWindowHandle),r.Width,r.Height,s.CaptureWindowClientOnly?1:0,allowSdr,out handle)
             :rr_hdr_open(r.X,r.Y,r.Width,r.Height,s.CaptureApi=="DesktopDuplication"?1:0,0,allowSdr,out handle);
-        if(hr<0)throw new IOException(L.T("hdr.captureFailed",CaptureApi(s),hr)+" (stage "+rr_stage()+")",Marshal.GetExceptionForHR(hr));
+        if(hr<0)
+        {
+            int stage=rr_stage();
+            string message=s.CaptureTarget=="Window"&&stage==105&&hr==unchecked((int)0x80070057)
+                ?L.T("capture.windowRejected",hr,stage)
+                :L.T("hdr.captureFailed",CaptureApi(s),hr)+" (stage "+stage+")";
+            throw new IOException(message,Marshal.GetExceptionForHR(hr));
+        }
     }
     void Owner(){ObjectDisposedException.ThrowIf(handle==IntPtr.Zero,this);if(thread!=Environment.CurrentManagedThreadId)Marshal.ThrowExceptionForHR(unchecked((int)0x8001010E));}
     public bool HasEmbeddedCursor {get;private set;}

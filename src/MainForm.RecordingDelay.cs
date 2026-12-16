@@ -83,7 +83,7 @@ public sealed partial class MainForm
         {
             "Rectangle"=>area.CaptureArea,
             "Display"=>Screen.AllScreens.FirstOrDefault(screen=>screen.DeviceName==settings.CaptureDisplay)?.Bounds??Rectangle.Empty,
-            "Window" when WindowCapture.TryTargetBounds(new IntPtr(settings.CaptureWindowHandle),settings.CaptureWindowClientOnly,out var bounds)=>bounds,
+            "Window" when WindowCapture.TrySelectedBounds(settings,out var bounds)=>bounds,
             "Webcam" when webcamLive.Window is {Visible:true} camera=>camera.ClientRectangle.IsEmpty?Rectangle.Empty:camera.RectangleToScreen(camera.ClientRectangle),
             _=>Rectangle.Empty
         };

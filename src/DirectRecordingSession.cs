@@ -56,7 +56,13 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                     :rr_open_window(window,r.X,r.Y,r.Width,r.Height,cursor,out capture);
             }
             else hr=rr_open(r.X,r.Y,r.Width,r.Height,settings.CaptureApi=="DesktopDuplication"?1:0,cursor,out capture);
-            if(hr<0)throw new InvalidOperationException(L.T("capture.initializeError",settings.CaptureTarget=="Window"?"WindowsGraphicsCapture":settings.CaptureApi,hr,rr_stage()));
+            if(hr<0)
+            {
+                int stage=rr_stage();
+                if(settings.CaptureTarget=="Window"&&WindowCaptureRejectedException.IsRejected(hr,stage))
+                    throw new WindowCaptureRejectedException(hr,stage);
+                throw new InvalidOperationException(L.T("capture.initializeError",settings.CaptureTarget=="Window"?"WindowsGraphicsCapture":settings.CaptureApi,hr,stage));
+            }
         }
         [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]
         static extern int rr_poll_window(IntPtr capture);
@@ -1293,7 +1299,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                 Message?.Invoke(L.T("recording.checkVideo"));
                 var check=await FinalRecordingMux.Run(["-hide_banner","-nostdin","-v","error","-xerror","-err_detect","explode",
                     "-abort_on","empty_output","-i",videoPath,"-map","0:v:0","-fps_mode","passthrough","-enc_time_base","demux","-f","null","-"]);
-                if(check.Code!=0)throw new IOException(L.T("recording.invalidVideo")+"\n"+check.Log.Trim());
+                if(FinalRecordingMux.FailedErrorOnly(check.Code,check.Log))throw new IOException(L.T("recording.invalidVideo")+"\n"+check.Log.Trim());
             }
             if(IsHdr&&!HdrOutputOptions.Hlg(settings)&&settings.Codec=="VP9")HdrMatroskaMetadata.Apply(videoPath,HdrRecordingOptions.Metadata);
             if(IsHdr&&!HdrOutputOptions.Hlg(settings)&&settings.Codec=="AV1")HdrAv1Options.UpdateMetadata(videoPath,settings);
@@ -1316,7 +1322,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             if(plusVideoPath.Length>0&&settings.Codec!="HEVC")
                 HdrRecordingOptions.AddHdr10PlusMasteringDisplay(args);
             args.AddRange(["-i",finishedVideo]);
-            RecordingAudioTrack.AddInputs(args,tracks,videoContainer:settings.Container);
+            await RecordingAudioTrack.AddRecordingInputs(args,tracks,settings,settings.Container);
             args.AddRange(new[]{"-map","0:v:0"});
             args.AddRange(IsHdr?new List<string>{"-c:v","copy"}:AutomaticOverlay?VideoEncodingOptions.Build(settings):FinalVideoOptions(settings));
             bool preserveVideoEnd=UsesVfrEnd;
@@ -1332,13 +1338,13 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             else if(tracks.Count==1&&tracks[0].CanCopy(settings.Container))args.AddRange(new[]{"-map","1:a:0","-c:a","copy"});
             else
             {
-                RecordingAudioTrack.MapPcm(args,tracks,first:1,output:audio!.OutputLayout,sampleRate:settings.SampleRate);
+                RecordingAudioTrack.MapRecordingPcm(args,tracks,1,settings,settings.Container,audio!.OutputLayout);
                 args.AddRange(AudioEncodingOptions.Build(settings,audio.OutputLayout));
             }
             if(IsHdr&&(settings.Codec is "VP9" or "AV1")&&settings.Container!="mp4")args.AddRange(["-metadata_header_padding",HdrMatroskaMetadata.Padding.ToString()]);
             using var staged=new StagedRecordingOutput(outputName!);
             Mp4OutputOptions.Add(args,settings);args.Add(staged.Path);
-            var result=await FinalRecordingMux.Run(args);FinalizationLog=result.Log;if(result.Code!=0)throw new IOException(result.Log);
+            await FinalRecordingMux.RunForSave(args,log=>FinalizationLog=log);
             await FinalRecordingMux.RequireVideo(staged.Path);
             if(IsHdr&&!HdrOutputOptions.Hlg(settings)&&settings.Codec=="VP9"&&settings.Container!="mp4")HdrMatroskaMetadata.Apply(staged.Path,HdrRecordingOptions.Metadata);
             if(IsHdr&&!HdrOutputOptions.Hlg(settings)&&settings.Codec=="AV1"&&settings.Container!="mp4")HdrMatroskaMetadata.ApplyAv1(staged.Path,HdrRecordingOptions.Metadata);

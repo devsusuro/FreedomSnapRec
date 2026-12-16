@@ -5,13 +5,17 @@ namespace FreedomSnapRec;
 internal readonly record struct ScreenshotWindowPadding(Rectangle Client,Rectangle? Render);
 internal sealed record ScreenshotRequest(Rectangle Area,IntPtr Window,string CaptureApi,bool Cursor,string Folder,string Format,int Quality,int Subsampling,int WindowProcessId=0,string Prefix=OutputNames.DefaultScreenshotPrefix,string DateFormat=OutputNames.DefaultDateFormat,int NumberDigits=3,string ProcessingMode="Normal",bool SequenceOnCollisionOnly=false,bool AutoCropBackground=false,int AutoCropColorTolerance=12,int AutoCropMinimumPercent=50,bool WindowClientOnly=false,bool UseJpegli=true,int Dct=0,int Smoothing=0,bool TrimActiveWindowPadding=false,string NumberSeparator=OutputNames.DefaultSeparator,FileNumberSequence? NumberSequence=null)
 {
+    internal WindowShotCoverage? Coverage{get;init;}
     internal ScreenshotWindowPadding? WindowPadding{get;init;}
+    // Client rectangle relative to the outer window. Moving both together is harmless.
+    internal Rectangle? ClientCrop{get;init;}
 }
 internal static partial class ScreenshotService
 {
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_open(int x,int y,int w,int h,int method,int cursor,out IntPtr capture);
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_open_window(IntPtr window,int x,int y,int w,int h,int cursor,out IntPtr capture);
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_open_window_client(IntPtr window,int x,int y,int w,int h,int cursor,out IntPtr capture);
+    [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_open_window_client_shot(IntPtr window,int x,int y,int w,int h,int cursor,out IntPtr capture);
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_read_screenshot(IntPtr capture,[Out]byte[] pixels,int length);
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_snapshot_screen(int x,int y,int w,int h,int cursor,[Out]byte[] pixels,int length);
     [DllImport("FreedomSnapRec.Capture.dll",CallingConvention=CallingConvention.Cdecl)]static extern int rr_snapshot_window(IntPtr window,int w,int h,int cursor,[Out]byte[] pixels,int length);
@@ -29,7 +33,13 @@ internal static partial class ScreenshotService
         }
         else if(s.CaptureTarget=="Display")bounds=(Screen.AllScreens.FirstOrDefault(x=>x.DeviceName==s.CaptureDisplay)??throw new InvalidOperationException(L.T("ui.079"))).Bounds;
         if(window==IntPtr.Zero&&!Screen.AllScreens.Any(x=>x.Bounds.Contains(bounds)))throw new InvalidOperationException(L.T("ui.127"));
-        return SnapshotWindowPadding(new(bounds,window,window!=IntPtr.Zero?"WindowsGraphicsCapture":api,cursor,Path.GetFullPath(folder),s.ScreenshotFormat,s.ScreenshotQuality,s.ScreenshotSubsampling,window!=IntPtr.Zero?s.CaptureWindowProcessId:0,s.ScreenshotPrefix,s.ScreenshotDateFormat,s.ScreenshotNumberDigits,s.ScreenshotProcessingMode,s.SequenceOnCollisionOnly,WindowClientOnly:window!=IntPtr.Zero&&s.CaptureWindowClientOnly,UseJpegli:s.ScreenshotJpegli,Dct:s.ScreenshotDct,Smoothing:s.ScreenshotSmoothing,TrimActiveWindowPadding:s.RecordingTargetPolicy is "ActiveWindow" or "ActiveWindowClient",NumberSeparator:s.ScreenshotNumberSeparator,NumberSequence:s.UseIncreasingFileNumber?s.FileNumbers:null));
+        var request=new ScreenshotRequest(bounds,window,window!=IntPtr.Zero?"WindowsGraphicsCapture":api,cursor,Path.GetFullPath(folder),s.ScreenshotFormat,s.ScreenshotQuality,s.ScreenshotSubsampling,window!=IntPtr.Zero?s.CaptureWindowProcessId:0,s.ScreenshotPrefix,s.ScreenshotDateFormat,s.ScreenshotNumberDigits,s.ScreenshotProcessingMode,s.SequenceOnCollisionOnly,WindowClientOnly:window!=IntPtr.Zero&&s.CaptureWindowClientOnly,UseJpegli:s.ScreenshotJpegli,Dct:s.ScreenshotDct,Smoothing:s.ScreenshotSmoothing,TrimActiveWindowPadding:s.RecordingTargetPolicy is "ActiveWindow" or "ActiveWindowClient",NumberSeparator:s.ScreenshotNumberSeparator,NumberSequence:s.UseIncreasingFileNumber?s.FileNumbers:null);
+        if(request.WindowClientOnly)
+        {
+            if(!WindowCapture.TryBounds(window,out var whole))throw new InvalidOperationException(L.T("target.windowUnavailable"));
+            request=request with{ClientCrop=RelativeClient(whole,bounds)};
+        }
+        return SnapshotWindowPadding(request);
     }
     internal static string Capture(ScreenshotRequest request,Func<ScreenshotRequest,byte[]>? source=null)
     {
@@ -41,38 +51,69 @@ internal static partial class ScreenshotService
         if(r.ProcessingMode!="Speed")return ReadFrameNormal(r);
         using var worker=new ScreenshotCaptureWorker();return worker.ReadAsync(r).GetAwaiter().GetResult();
     }
-    internal static byte[] ReadFrameNormal(ScreenshotRequest r)
+    internal static byte[] CaptureBuffer(ScreenshotRequest r,byte[]? previous)
     {
-        IntPtr capture=IntPtr.Zero;var a=r.Area;
+        int length=checked(r.Area.Width*r.Area.Height*4);
+        if(previous is null||previous.Length!=length)return new byte[length];
+        Array.Clear(previous);
+        return previous;
+    }
+    internal static Rectangle RelativeClient(Rectangle whole,Rectangle client)
+        =>new(client.X-whole.X,client.Y-whole.Y,client.Width,client.Height);
+
+    internal static void CheckScreenshotWindow(ScreenshotRequest r)
+    {
+        if(r.Window==IntPtr.Zero)return;
+        for(int sample=0;sample<2;sample++)
+        {
+            if((r.WindowProcessId!=0&&!WindowCapture.OwnedBy(r.Window,r.WindowProcessId))||
+               !WindowCapture.TryTargetBounds(r.Window,r.WindowClientOnly,out var current))
+                throw new OperationCanceledException(L.T("target.windowUnavailable"));
+            if(current.Size!=r.Area.Size)break;
+            // The saved rectangle still uses the position from the request.
+            // A reusable WGC session may have opened at a different position.
+            r.Coverage?.Observe(r.Area,current);
+            if(r.ClientCrop is not {} crop)return;
+            var whole=current;
+            var client=current;
+            bool available=r.WindowClientOnly?WindowCapture.TryBounds(r.Window,out whole):WindowCapture.TryClientBounds(r.Window,out client);
+            if(!available||client.Size!=crop.Size)break;
+            if(RelativeClient(whole,client)==crop)return;
+            // Moving windows can straddle two position samples from DWM and USER32.
+            // Recheck only an offset mismatch. A changed size always cancels the job.
+            if(sample==0)NativeBackend.DwmFlush();
+        }
+        throw new OperationCanceledException(L.T("screenshot.windowChanged"));
+    }
+    internal static byte[] ReadFrameNormal(ScreenshotRequest r,byte[]? buffer=null,NativeBackend? backend=null)
+    {
+        var a=r.Area;
         if(r.Window!=IntPtr.Zero)
         {
-            // Render the selected HWND itself; desktop coordinates or the
-            // foreground window must never substitute for this target.
-            if((r.WindowProcessId!=0&&!WindowCapture.OwnedBy(r.Window,r.WindowProcessId))||!WindowCapture.TryBounds(r.Window,out _))throw new InvalidOperationException(L.T("target.windowUnavailable"));
-            if(!r.WindowClientOnly)
-            {
-                var image=new byte[checked(a.Width*a.Height*4)];
-                int windowResult=rr_snapshot_window(r.Window,a.Width,a.Height,r.Cursor?1:0,image,image.Length);
-                if(windowResult==0)return image;
-            }
-            // Some GPU applications do not implement window printing. Their
-            // fallback is still CreateForWindow, never CreateForMonitor/GDI.
+            backend??=new NativeBackend();
+            var direct=backend.WindowSnapshot(r,ref buffer);
+            if(direct!=null)return direct;
+            // Keep the same HWND for the WGC fallback. Never substitute the foreground or desktop.
         }
-        int hr=OpenScreenshot(r,out capture);
-        if(hr<0)throw new InvalidOperationException(L.T("capture.initializeError",r.CaptureApi,hr,rr_stage()));
+        IntPtr capture;
+        try{capture=OpenScreenshot(r,backend);}
+        catch(WindowCaptureRejectedException) when(backend!=null){return backend.PrintClient(r,buffer);}
+        int hr;
         try
         {
-            var pixels=new byte[checked(a.Width*a.Height*4)];var clock=Stopwatch.StartNew();
+            var pixels=CaptureBuffer(r,buffer);var clock=Stopwatch.StartNew();
             bool desktop=r.Window==IntPtr.Zero&&r.CaptureApi=="DesktopDuplication";
             while(clock.ElapsedMilliseconds<(desktop?1000:5000))
             {
                 hr=rr_read_screenshot(capture,pixels,pixels.Length);
+                if(r.Window!=IntPtr.Zero)CheckScreenshotWindow(r);
                 if(hr>0)return pixels;if(hr<0)throw new IOException(L.T("capture.readError",hr));Thread.Sleep(15);
             }
             // A static desktop may not produce a new DXGI presentation. Copy the
             // current screen after the timeout, without changing video capture.
             if(desktop)
             {
+                Array.Clear(pixels);
                 hr=rr_snapshot_screen(a.X,a.Y,a.Width,a.Height,r.Cursor?1:0,pixels,pixels.Length);
                 if(hr<0)throw new IOException(L.T("capture.readError",hr));return pixels;
             }
@@ -80,12 +121,21 @@ internal static partial class ScreenshotService
         }
         finally{if(capture!=IntPtr.Zero)rr_close(capture);}
     }
-    static int OpenScreenshot(ScreenshotRequest r,out IntPtr capture)
+    static IntPtr OpenScreenshot(ScreenshotRequest r,NativeBackend? backend)
     {
         var a=r.Area;
-        return r.Window==IntPtr.Zero?rr_open(a.X,a.Y,a.Width,a.Height,r.CaptureApi=="DesktopDuplication"?1:0,r.Cursor?1:0,out capture)
+        IntPtr capture;
+        bool itemFirst=backend?.TakeItemFirstHint(r)==true;
+        int hr=r.Window==IntPtr.Zero?rr_open(a.X,a.Y,a.Width,a.Height,r.CaptureApi=="DesktopDuplication"?1:0,r.Cursor?1:0,out capture)
+            :itemFirst?rr_open_window_client_shot(r.Window,a.X,a.Y,a.Width,a.Height,r.Cursor?1:0,out capture)
             :r.WindowClientOnly?rr_open_window_client(r.Window,a.X,a.Y,a.Width,a.Height,r.Cursor?1:0,out capture)
             :rr_open_window(r.Window,a.X,a.Y,a.Width,a.Height,r.Cursor?1:0,out capture);
+        if(hr>=0)return capture;
+        int stage=rr_stage();
+        // A whole-window job already tried PrintWindow before opening WGC.
+        if(r.Window!=IntPtr.Zero&&r.WindowClientOnly&&WindowCaptureRejectedException.IsRejected(hr,stage))
+            throw new WindowCaptureRejectedException(hr,stage);
+        throw new InvalidOperationException(L.T("capture.initializeError",r.CaptureApi,hr,stage));
     }
     internal static byte[] SnapshotDesktop(Rectangle a,bool cursor=false)
     {
@@ -155,7 +205,11 @@ internal static partial class ScreenshotService
         var render=GameConnectionDiagnostics.ReadDirectDrawRegion(request.WindowProcessId,request.Window,client);
         bool canTrimRender=render is {} region&&DirectXScreenshot.CanTrimWindowPadding(request.Area,region);
         bool canTrimClient=client.Location==request.Area.Location&&DirectXScreenshot.CanTrimWindowPadding(request.Area,client);
-        return canTrimRender||canTrimClient?request with{WindowPadding=new(client,render)}:request;
+        return canTrimRender||canTrimClient?request with
+        {
+            WindowPadding=new(client,render),
+            ClientCrop=request.WindowClientOnly?request.ClientCrop:RelativeClient(request.Area,client)
+        }:request;
     }
     internal static string Save(ScreenshotRequest r,byte[] pixels,DateTime? timestamp=null)
     {
@@ -171,6 +225,7 @@ internal static partial class ScreenshotService
             var crop=ScreenshotBackgroundCrop.FindBounds(pixels,a.Size,r.AutoCropColorTolerance,r.AutoCropMinimumPercent);
             if(crop!=new Rectangle(Point.Empty,a.Size)){pixels=Crop(pixels,a.Size,crop);a=new Rectangle(a.Location,crop.Size);}
         }
+        r.Coverage?.CheckSavedArea(a);
         using var name=OutputNames.Reserve(r.Folder,r.Prefix,r.DateFormat,r.NumberDigits,r.Format=="JPG"?".jpg":".png",timestamp,onlyOnCollision:r.SequenceOnCollisionOnly,separator:r.NumberSeparator,sequence:r.NumberSequence);
         using var staged=new StagedRecordingOutput(name);
         int hr=r.Format=="JPG"?JpegOptions.Save(staged.Path,pixels,a.Size,r):rr_save_image(staged.Path,pixels,a.Width,a.Height,pixels.Length,0,r.Quality,r.Subsampling);

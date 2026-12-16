@@ -4,6 +4,14 @@ using System.Text;
 
 namespace FreedomSnapRec;
 internal sealed record CaptureWindow(IntPtr Handle,string Title,string Process,int ProcessId,Rectangle Bounds);
+// E_INVALIDARG from CreateForWindow is distinct from access denial,
+// a lost device, a read timeout or failure to create the frame pool.
+internal sealed class WindowCaptureRejectedException(int hr,int stage)
+    : InvalidOperationException(L.T("capture.windowRejected",hr,stage))
+{
+    internal static bool IsRejected(int hr,int stage)=>hr==unchecked((int)0x80070057)&&stage==8;
+}
+
 internal static class WindowCapture
 {
     [DllImport("user32.dll")]internal static extern IntPtr GetForegroundWindow();
@@ -37,7 +45,7 @@ internal static class WindowCapture
         return bounds.Width>0&&bounds.Height>0;
     }
     delegate bool EnumCallback(IntPtr handle,IntPtr data);
-    [DllImport("user32.dll")]static extern bool EnumWindows(EnumCallback callback,IntPtr data);
+    [DllImport("user32.dll",SetLastError=true)]static extern bool EnumWindows(EnumCallback callback,IntPtr data);
     [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr handle);
     [DllImport("user32.dll")]internal static extern bool IsWindow(IntPtr handle);
     [DllImport("user32.dll")]static extern bool IsIconic(IntPtr handle);
@@ -57,11 +65,13 @@ internal static class WindowCapture
         if(rect.Right-rect.Left<16||rect.Bottom-rect.Top<16)return false;
         bounds=Rectangle.FromLTRB(rect.Left,rect.Top,rect.Right,rect.Bottom);return true;
     }
-    internal static CaptureWindow? Describe(IntPtr handle)
+    internal static CaptureWindow? Describe(IntPtr handle)=>Describe(handle,readTitle:true);
+    internal static CaptureWindow? Describe(IntPtr handle,bool readTitle)
     {
         if(!TryBounds(handle,out var bounds))return null;
         int pid=ProcessId(handle);if(pid==0||pid==Environment.ProcessId)return null;
         string process="";try{using var p=Process.GetProcessById(pid);process=p.ProcessName;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
+        if(!readTitle)return new CaptureWindow(handle,process,process,pid,bounds);
         var text=new StringBuilder(1024);
         // A rendering thread can spend more than 75 ms presenting/waiting. A title timeout
         // must not exclude a valid foreground DX target; use its process name instead.
@@ -69,9 +79,13 @@ internal static class WindowCapture
         return new CaptureWindow(handle,text.Length>0?text.ToString().ReplaceLineEndings(" "):process,process,pid,bounds);
     }
     internal static List<CaptureWindow> Enumerate(bool includeOwnProcess=false,bool includeUnresponsive=false)
+        =>EnumerateCore(includeOwnProcess,includeUnresponsive,reportFailure:false);
+    internal static List<CaptureWindow> EnumerateGameMenu()
+        =>EnumerateCore(false,true,reportFailure:true);
+    static List<CaptureWindow> EnumerateCore(bool includeOwnProcess,bool includeUnresponsive,bool reportFailure)
     {
         var result=new List<CaptureWindow>();
-        EnumWindows((handle,data)=>
+        bool success=EnumWindows((handle,data)=>
         {
             try
             {
@@ -83,10 +97,17 @@ internal static class WindowCapture
             }catch{}
             return true;
         },IntPtr.Zero);
+        if(!success&&reportFailure)throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
         return result;
     }
     internal static bool TryTargetBounds(IntPtr handle,bool clientOnly,out Rectangle bounds)
         =>clientOnly?TryClientBounds(handle,out bounds):TryBounds(handle,out bounds);
+    internal static bool TrySelectedBounds(Settings target,out Rectangle bounds)
+    {
+        var handle=new IntPtr(target.CaptureWindowHandle);
+        return TryTargetBounds(handle,target.CaptureWindowClientOnly,out bounds)
+            &&bounds.Width>=16&&bounds.Height>=16&&OwnedBy(handle,target.CaptureWindowProcessId);
+    }
     internal static Rectangle RecordingBounds(Rectangle bounds)
     {
         bounds.Width-=bounds.Width%2;bounds.Height-=bounds.Height%2;

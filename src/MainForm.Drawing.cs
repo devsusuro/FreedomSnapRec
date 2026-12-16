@@ -16,8 +16,7 @@ public sealed partial class MainForm
         settings.Drawing.SetEnabled(settings.DrawingEnabled);drawingController=new(this,settings.Drawing,area);drawingController.InputStateChanged=()=>{RefreshDrawingEscape();RefreshAreaDrawingHint();};
         var button=new SourceToggle("Drawing","draw.include",settings.DrawingEnabled){Size=new Size(33,44),Margin=new Padding(1,3,1,3),ShortcutHint=()=>settings.LocalDrawingToggleKey,GlobalShortcutHint=()=>settings.DrawingToggleKey};inputs["Drawing"]=button;
         drawingController.Toolbar.CloseRequested=()=>button.Checked=false;
-        var menu=new ContextMenuStrip{Font=PopupFonts.Font};var open=new ToolStripMenuItem(L.T("draw.menu"));menu.Items.Add(open);button.ContextMenuStrip=menu;
-        open.Click+=(_,_)=>Try(()=>OpenAdvancedSettings(6));menu.Opening+=(_,_)=>{open.Text=L.T("draw.menu");open.Enabled=!TargetBusy;};Disposed+=(_,_)=>menu.Dispose();
+        var menu=new ContextMenuStrip{Font=PopupFonts.Font};AddToolbarSettings(menu,"draw.menu",6);button.ContextMenuStrip=menu;Disposed+=(_,_)=>menu.Dispose();
         button.CheckedChanged+=(_,_)=>
         {
             settings.DrawingEnabled=button.Checked;

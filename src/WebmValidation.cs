@@ -20,6 +20,8 @@ internal static class WebmValidation
         await Case("Windows automatic AV1 WebM",()=>Record(directory,tools,"automatic-av1","SVT-AV1","Opus","After","webm",true));
         await Case("WebM video without audio",()=>Record(directory,tools,"silent","VP9","Opus","During","webm",false,silent:true));
         await Case("WebM with live audio toggle",()=>Record(directory,tools,"toggle","VP9","Opus","During","webm",false,toggle:true));
+        await Case("MP4 copy retains the first 4 ms of 24 kHz Opus",()=>OpusStart(directory,tools));
+        await Case("MKV late live Opus keeps video at zero",()=>LateOpus(directory,tools));
         await Case("Opus 24kHz mono",()=>Record(directory,tools,"opus24mono","VP9","Opus","During","webm",false,rate:24000,channels:1));
         foreach(string codec in new[]{"Opus"})await Case("two input mix "+codec,()=>Record(directory,tools,"mix"+codec,"VP9",codec,"During","webm",false,mixed:true));
         foreach(string timing in new[]{"During","After"})await Case("webcam-only Opus "+timing,()=>Independent(directory,tools,"webcam-"+timing,"Opus",timing,true));
@@ -32,6 +34,59 @@ internal static class WebmValidation
             var before=System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(video));var settings=new Settings(Path.Combine(folder,"unused.ini")){ToolsFolder=tools};var candidate=RecordingRecovery.Scan(folder).Single();var result=await RecordingRecovery.Recover(candidate,null,CancellationToken.None,settings);if(!File.Exists(result.Path)||!before.SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(video))))throw new IOException("Recovery altered source or produced no output");await Run(tools,folder,"decode","ffmpeg.exe",["-v","error","-xerror","-i",result.Path,"-f","null","-"]);return new{result.Path};
         });
         File.WriteAllText(Path.Combine(directory,"result.json"),JsonSerializer.Serialize(new{passed=errors.Count==0,tests,errors,uiTestsRun=false,actualScreenCaptureRun=false,audioOnlyTargetsAdded=false},new JsonSerializerOptions{WriteIndented=true}));return new(directory,errors.Count==0);
+    }
+    static async Task<object> OpusStart(string directory,string tools)
+    {
+        var settings=new Settings(Path.Combine(directory,"onset.ini"))
+        {
+            ToolsFolder=tools,AudioCodec="Opus",AudioCompressionTiming="During",SampleRate=24000,Container="mp4"
+        };
+        using var scope=ToolPaths.Use(settings);
+        string mka=Path.Combine(directory,"onset.mka"),mp4=Path.Combine(directory,"onset.mp4"),raw=Path.Combine(directory,"onset.f32");
+        await Run(tools,directory,"onset-source","ffmpeg.exe",["-v","error","-f","lavfi","-i",
+            "sine=frequency=640:sample_rate=48000:duration=0.004","-af","apad=whole_dur=0.4","-ar","24000","-c:a","libopus",mka]);
+        var args=new List<string>{"-nostdin","-n","-f","lavfi","-i","color=size=160x120:rate=20:duration=0.4"};
+        await RecordingAudioTrack.AddRecordingInputs(args,[new(mka,SampleRate:48000,Encoded:true)],settings,settings.Container);
+        args.AddRange(["-map","0:v:0","-map","1:a:0","-c:v","libx264","-c:a","copy",mp4]);
+        await FinalRecordingMux.RunForSave(args);
+        await Run(tools,directory,"onset-decode","ffmpeg.exe",["-v","error","-xerror","-i",mp4,"-map","0:a:0",
+            "-af","aresample=48000:async=1:first_pts=0","-ac","1","-f","f32le",raw]);
+        var samples=MemoryMarshal.Cast<byte,float>(File.ReadAllBytes(raw).AsSpan());
+        if(samples.Length<48000/3)throw new IOException("Truncated Opus audio");
+        float peak=0;
+        foreach(float sample in samples[..192])peak=Math.Max(peak,Math.Abs(sample));
+        if(!float.IsFinite(peak)||peak<.05f)throw new IOException("Missing initial Opus signal");
+        return new{peak};
+    }
+    static async Task<object> LateOpus(string directory,string tools)
+    {
+        var settings=new Settings(Path.Combine(directory,"late.ini"))
+        {
+            ToolsFolder=tools,AudioCodec="Opus",AudioCompressionTiming="During",SampleRate=24000,Container="mkv"
+        };
+        using var scope=ToolPaths.Use(settings);
+        string source=Path.Combine(directory,"late.mka"),file=Path.Combine(directory,"late.mkv");
+        await Run(tools,directory,"late-source","ffmpeg.exe",["-v","error","-f","lavfi","-i",
+            "sine=frequency=640:sample_rate=48000:duration=0.3","-ar","24000","-c:a","libopus",source]);
+        var mono=AudioChannelLayout.Explicit(1);
+        RecordingAudioTrack[] tracks=[new(source,7200,48000,mono,Encoded:true)];
+        var args=new List<string>{"-nostdin","-n","-f","lavfi","-i","color=size=160x120:rate=20:duration=0.5"};
+        await RecordingAudioTrack.AddRecordingInputs(args,tracks,settings,settings.Container);
+        args.AddRange(["-map","0:v:0","-c:v","libx264","-bf","0"]);
+        RecordingAudioTrack.MapRecordingPcm(args,tracks,1,settings,settings.Container,mono);
+        args.AddRange(["-ar","24000","-c:a","libopus",file]);
+        await FinalRecordingMux.RunForSave(args);
+        string first=await Run(tools,directory,"late-start","ffprobe.exe",["-v","error","-select_streams","v:0",
+            "-read_intervals","%+#1","-show_entries","packet=pts","-of","csv=p=0",file]);
+        if(first.Trim()!="0")throw new IOException("Late Opus shifted video PTS: "+first);
+        string raw=Path.Combine(directory,"late.f32");
+        await Run(tools,directory,"late-decode","ffmpeg.exe",["-v","error","-xerror","-i",file,
+            "-map","0:a:0","-ar","48000","-ac","1","-f","f32le",raw]);
+        var samples=MemoryMarshal.Cast<byte,float>(File.ReadAllBytes(raw).AsSpan());
+        int onset=0;
+        while(onset<samples.Length&&Math.Abs(samples[onset])<.05f)onset++;
+        if(onset==samples.Length||Math.Abs(onset-7200)>96)throw new IOException("Wrong audio onset: "+onset);
+        return new{first=first.Trim(),onset};
     }
     static async Task<object> Record(string directory,string tools,string name,string video,string codec,string timing,string container,bool automatic,bool silent=false,bool toggle=false,int rate=48000,int channels=2,int bitrate=128,bool mixed=false)
     {

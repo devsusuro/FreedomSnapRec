@@ -3,11 +3,12 @@ namespace FreedomSnapRec;
 
 internal sealed record DirectXImage(Rectangle Bounds,byte[] Pixels,bool ToneMapped,bool UsedWindowCapture=false)
 {
+    internal bool UsedPrintWindowFallback{get;init;}
     internal Rectangle DisplayBounds{get;init;}=Bounds;
 }
 internal static class DirectXScreenshot
 {
-    internal static DirectXImage Read(Settings original,Func<long,bool> reserve,CancellationToken cancellation=default)
+    internal static DirectXImage Read(Settings original,Func<long,bool> reserve,CancellationToken cancellation=default,bool parallelToneMap=false)
     {
         using var timing=GameConnectionTiming.Enter();
         bool attemptedReservation=false;
@@ -17,7 +18,7 @@ internal static class DirectXScreenshot
         {
             int fallbackBudget=CanUseWindowFallback()?Math.Max(650,GameConnectionTiming.Remaining-1100):650;
             using var directBudget=GameConnectionTiming.ReserveTail(fallbackBudget);
-            return ReadDirect(original,bytes=>{attemptedReservation=true;return reserve(bytes);},cancellation);
+            return ReadDirect(original,bytes=>{attemptedReservation=true;return reserve(bytes);},cancellation,parallelToneMap);
         }
         catch(Exception error) when(!attemptedReservation&&
             (error is TimeoutException||error is InvalidOperationException {InnerException:TimeoutException}))
@@ -31,7 +32,7 @@ internal static class DirectXScreenshot
 
     // Borrow a live recording channel without stopping/reconfiguring its owner.
     // Otherwise hold our own connection only until the image has been copied.
-    static DirectXImage ReadDirect(Settings original,Func<long,bool> reserve,CancellationToken cancellation)
+    static DirectXImage ReadDirect(Settings original,Func<long,bool> reserve,CancellationToken cancellation,bool parallelToneMap)
     {
         var s=original.Snapshot();s.CaptureTarget="GameWindow";s.CaptureWindowClientOnly=true;s.EncodingMode="Direct";
         var window=new IntPtr(s.CaptureWindowHandle);int pid=s.CaptureWindowProcessId;
@@ -56,7 +57,7 @@ internal static class DirectXScreenshot
             {
                 cancellation.ThrowIfCancellationRequested();
                 if(hdrSource.ReadScreenshot(ReserveFrame) is {} scRgb)
-                    return new DirectXImage(s.Area,ToSdr(scRgb),true){DisplayBounds=display};
+                    return new DirectXImage(s.Area,ToSdr(scRgb,parallelToneMap),true){DisplayBounds=display};
                 Thread.Sleep(10);
             }
             throw new TimeoutException(L.T("screenshot.timeout"));
@@ -104,10 +105,32 @@ internal static class DirectXScreenshot
         try{
             if(!WindowCapture.TryClientBounds(window,out var bounds)||!ResolutionPresets.Valid(bounds.Size)||GameConnectionTiming.Remaining<=0)return null;
             s.Area=bounds;
-            using var source=new DirectRecordingSession.NativeSource(s);
-            if(!IsSameForeground()||GameConnectionTiming.Remaining<=0)return null;
             long bytes=(long)s.Area.Width*s.Area.Height*4;
-            if(!reserve(bytes))throw new IOException(L.T("screenshot.queueFull",s.ScreenshotQueueMemoryMB));
+            void ReserveImage()
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if(!reserve(bytes))throw new IOException(L.T("screenshot.queueFull",s.ScreenshotQueueMemoryMB));
+            }
+            DirectRecordingSession.NativeSource source;
+            try{source=new(s);}
+            catch(WindowCaptureRejectedException)
+            {
+                // Only the existing DirectDraw screenshot fallback can reach this branch.
+                if(!IsSameForeground()||GameConnectionTiming.Remaining<=0||
+                   !WindowCapture.TryBounds(window,out var whole)||!whole.Contains(bounds))return null;
+                ReserveImage();
+                var request=new ScreenshotRequest(bounds,window,"WindowsGraphicsCapture",false,"","PNG",90,444,
+                    s.CaptureWindowProcessId,WindowClientOnly:true){ClientCrop=ScreenshotService.RelativeClient(whole,bounds)};
+                var photo=new ScreenshotService.NativeBackend().PrintClient(request,null);
+                cancellation.ThrowIfCancellationRequested();
+                if(!IsSameForeground()||GameConnectionTiming.Remaining<=0||
+                   !WindowCapture.TryClientBounds(window,out var fresh)||fresh!=bounds)return null;
+                var image=new DirectXImage(bounds,photo,false,true){UsedPrintWindowFallback=true};
+                return TrimCapturePadding(image,window,s.CaptureWindowProcessId,CropBudget(reserve,s.ScreenshotQueueMemoryMB));
+            }
+            using var owned=source;
+            if(!IsSameForeground()||GameConnectionTiming.Remaining<=0)return null;
+            ReserveImage();
             var pixels=new byte[checked((int)bytes)];
             while(GameConnectionTiming.Remaining>0&&IsSameForeground())
             {
@@ -182,16 +205,95 @@ internal static class DirectXScreenshot
     static void ClearHdr(Settings s){s.H264Hdr=s.H265Hdr=s.Av1Hdr=s.Vp9Hdr=s.Ffv1Hdr=false;}
     // Existing image formats are SDR. A luminance-preserving Reinhard shoulder
     // maps linear scRGB (1 = 80 nits) into sRGB; this is not HDR source storage.
-    internal static byte[] ToSdr(byte[] input)
+    internal static byte[] ToSdr(byte[] input,bool allowParallel=false)
     {
-        var rgba=MemoryMarshal.Cast<byte,Half>(input);var result=new byte[checked(input.Length/2)];
-        for(int i=0;i<rgba.Length;i+=4)
-        {
-            double r=Math.Max(0,(float)rgba[i]),g=Math.Max(0,(float)rgba[i+1]),b=Math.Max(0,(float)rgba[i+2]);
-            double y=.2126*r+.7152*g+.0722*b,scale=1/(1+y);
-            result[i]=Encode(b*scale);result[i+1]=Encode(g*scale);result[i+2]=Encode(r*scale);result[i+3]=255;
-        }
+        if((input.Length&7)!=0)throw new InvalidDataException("Incomplete FP16 RGBA pixel.");
+        var levels=ScRgbLevels.Values;
+        var pixels=MemoryMarshal.Cast<byte,ulong>(input);
+        var result=new byte[input.Length/2];
+        var output=MemoryMarshal.Cast<byte,uint>(result.AsSpan());
+        int matches=CountRepeatedPairs(pixels);
+        bool reuse=matches>=SampleThreshold;
+        // Keep mostly flat images serial. Mixed scenes still benefit from splitting the work.
+        if(allowParallel&&pixels.Length>=3_840_000&&Environment.ProcessorCount>=4&&
+            (matches<=PairSamples-SampleThreshold||HasMixedSamples(pixels)))
+            ConvertParallel(input,result,levels,reuse);
+        else
+            ConvertRange(pixels,output,levels,reuse);
         return result;
+    }
+    static void ConvertRange(ReadOnlySpan<ulong> pixels,Span<uint> output,float[] levels,bool reuse)
+    {
+        if(!reuse)
+        {
+            for(int i=0;i<pixels.Length;i++)output[i]=ConvertPixel(pixels[i],levels);
+            return;
+        }
+        for(int i=0;i<pixels.Length;)
+        {
+            ulong value=pixels[i];
+            uint color=ConvertPixel(value,levels);
+            do{output[i++]=color;}while(i<pixels.Length&&pixels[i]==value);
+        }
+    }
+    // Each range starts at a whole pixel and owns only its matching output slice.
+    static void ConvertParallel(byte[] input,byte[] result,float[] levels,bool reuse)
+    {
+        const int parts=8;
+        Parallel.For(0,parts,new ParallelOptions{MaxDegreeOfParallelism=2},part=>
+        {
+            var pixels=MemoryMarshal.Cast<byte,ulong>(input.AsSpan());
+            var output=MemoryMarshal.Cast<byte,uint>(result.AsSpan());
+            int start=(int)((long)pixels.Length*part/parts);
+            int end=(int)((long)pixels.Length*(part+1)/parts);
+            ConvertRange(pixels[start..end],output[start..end],levels,reuse);
+        });
+    }
+    // Sampling chooses the loop only. Reuse requires a full 64-bit match.
+    const int PairSamples=64,SampleThreshold=8;
+    static int CountRepeatedPairs(ReadOnlySpan<ulong> pixels)
+    {
+        if(pixels.Length<1024)return 0;
+        // Use an odd stride to sample both phases of two-pixel runs.
+        int stride=(pixels.Length/PairSamples-1)|1;
+        int matches=0;
+        for(int i=0;i<stride*PairSamples;i+=stride)
+            if(pixels[i]==pixels[i+1])matches++;
+        return matches;
+    }
+    // A near-whole-row stride can sample just the side bars. Recheck apparently
+    // flat frames at a different deterministic offset within each group.
+    static bool HasMixedSamples(ReadOnlySpan<ulong> pixels)
+    {
+        int group=pixels.Length/PairSamples;
+        if(group<2)return false;
+        int changes=0;
+        uint state=0x62a9d9ed;
+        for(int k=0;k<PairSamples;k++)
+        {
+            state^=state<<13;state^=state>>17;state^=state<<5;
+            int offset=(int)(((ulong)state*(uint)(group-1))>>32);
+            int i=k*group+offset;
+            if(pixels[i]!=pixels[i+1]&&++changes>=SampleThreshold)return true;
+        }
+        return false;
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    static uint ConvertPixel(ulong value,float[] levels)
+    {
+        double r=levels[(ushort)value],g=levels[(ushort)(value>>16)],b=levels[(ushort)(value>>32)];
+        double y=.2126*r+.7152*g+.0722*b,scale=1/(1+y);
+        return 0xff000000u|Encode(b*scale)|((uint)Encode(g*scale)<<8)|((uint)Encode(r*scale)<<16);
+    }
+    static class ScRgbLevels
+    {
+        // Preserve the original Math.Max semantics for every Half bit pattern.
+        internal static readonly float[] Values=new float[1<<16];
+        static ScRgbLevels()
+        {
+            for(int bits=0;bits<Values.Length;bits++)
+                Values[bits]=Math.Max(0,(float)BitConverter.UInt16BitsToHalf((ushort)bits));
+        }
     }
     static byte Encode(double x)
     {

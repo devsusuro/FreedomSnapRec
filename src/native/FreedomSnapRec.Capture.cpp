@@ -406,7 +406,7 @@ struct Capture : DesktopCursorDetector {
         }
         else{session.IsCursorCaptureEnabled(enabled);cursor=enabled;}
     }
-    void init(int x,int y,int w,int h,int method,bool withCursor,HWND targetWindow=nullptr){
+    void init(int x,int y,int w,int h,int method,bool withCursor,HWND targetWindow=nullptr,bool itemFirst=false){
         if(w<16||h<16||w>16384||h>16384||(targetWindow&&!IsWindow(targetWindow)))throw hresult_error(E_INVALIDARG);
         window=targetWindow;
         stage=1;HRESULT init=RoInitialize(RO_INIT_MULTITHREADED);check_hresult(init);apartment=true;
@@ -415,6 +415,18 @@ struct Capture : DesktopCursorDetector {
         MONITORINFO info{sizeof(info)};if(!GetMonitorInfo(monitor,&info))throw hresult_error(HRESULT_FROM_WIN32(GetLastError()));
         monitorRect=info.rcMonitor;
         if(!window&&(x<monitorRect.left||y<monitorRect.top||x+w>monitorRect.right||y+h>monitorRect.bottom))throw hresult_error(E_INVALIDARG);
+        GraphicsCaptureItem item{nullptr};
+        auto openItem=[&](){
+            // Actual factory/session creation gives the actionable HRESULT. Some desktop
+            // environments fail the optional IsSupported query before capture is attempted.
+            stage=7;auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
+            if(window)layout.begin(window,windowClientOnly);
+            stage=8;
+            if(window)check_hresult(interop->CreateForWindow(window,guid_of<GraphicsCaptureItem>(),put_abi(item)));else check_hresult(interop->CreateForMonitor(monitor,guid_of<GraphicsCaptureItem>(),put_abi(item)));
+        };
+        // Only a repeated client screenshot can request this order. Never skip
+        // CreateForWindow, even when the previous request fell back to printing.
+        if(itemFirst&&window&&windowClientOnly)openItem();
         com_ptr<IDXGIAdapter1> adapter;com_ptr<IDXGIOutput> selectedOutput;
         if(dxgi){
             com_ptr<IDXGIFactory1> factory;check_hresult(CreateDXGIFactory1(__uuidof(IDXGIFactory1),factory.put_void()));
@@ -433,16 +445,13 @@ struct Capture : DesktopCursorDetector {
             stage=5;check_hresult(selectedOutput.as<IDXGIOutput1>()->DuplicateOutput(device.get(),duplication.put()));
             DXGI_OUTDUPL_DESC outputDesc{};duplication->GetDesc(&outputDesc);rotation=outputDesc.Rotation;
         }else{
-            // Actual factory/session creation gives the actionable HRESULT. Some desktop
-            // environments fail the optional IsSupported query before capture is attempted.
-            stage=7;GraphicsCaptureItem item{nullptr};auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
-            stage=8;if(window)layout.begin(window,windowClientOnly);
-            if(window)check_hresult(interop->CreateForWindow(window,guid_of<GraphicsCaptureItem>(),put_abi(item)));else check_hresult(interop->CreateForMonitor(monitor,guid_of<GraphicsCaptureItem>(),put_abi(item)));
+            if(!item)openItem();
+            stage=9;
             com_ptr<IInspectable> inspectable;check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(),inspectable.put()));
             winDevice=inspectable.as<IDirect3DDevice>();initialPoolSize=poolSize=item.Size();
             if(window)initialPoolSize=poolSize=layout.extent(windowClientOnly?layout.clientBounds(window):RECT{},region,poolSize);
             
-            stage=9;pool=Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,poolSize);
+            pool=Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,poolSize);
             stage=10;session=pool.CreateCaptureSession(item);session.IsCursorCaptureEnabled(cursor);stage=11;session.StartCapture();
         }
     }
@@ -731,14 +740,20 @@ struct Capture : DesktopCursorDetector {
 extern "C" __declspec(dllexport) int __cdecl rr_open(int x,int y,int w,int h,int method,int cursor,Capture** result){
     *result=nullptr;Capture* capture=new Capture();try{capture->init(x,y,w,h,method,cursor!=0);*result=capture;return 0;}catch(...){int hr=to_hresult();delete capture;return hr;}
 }
-extern "C" __declspec(dllexport) int __cdecl rr_open_window_client(HWND window,int x,int y,int w,int h,int cursor,Capture** result){
-    *result=nullptr;if(!window)return E_INVALIDARG;
+static int openWindowClient(HWND window,int x,int y,int w,int h,int cursor,Capture** result,bool itemFirst){
+    stage=0;*result=nullptr;if(!window)return E_INVALIDARG;
     Capture* capture=new Capture();capture->windowClientOnly=true;
-    try{capture->init(x,y,w,h,0,cursor!=0,window);*result=capture;return S_OK;}
+    try{capture->init(x,y,w,h,0,cursor!=0,window,itemFirst);*result=capture;return S_OK;}
     catch(...){int hr=to_hresult();delete capture;return hr;}
 }
+extern "C" __declspec(dllexport) int __cdecl rr_open_window_client(HWND window,int x,int y,int w,int h,int cursor,Capture** result){
+    return openWindowClient(window,x,y,w,h,cursor,result,false);
+}
+extern "C" __declspec(dllexport) int __cdecl rr_open_window_client_shot(HWND window,int x,int y,int w,int h,int cursor,Capture** result){
+    return openWindowClient(window,x,y,w,h,cursor,result,true);
+}
 extern "C" __declspec(dllexport) int __cdecl rr_open_window(HWND window,int x,int y,int w,int h,int cursor,Capture** result){
-    *result=nullptr;if(!window)return E_INVALIDARG;Capture* capture=new Capture();try{capture->init(x,y,w,h,0,cursor!=0,window);*result=capture;return S_OK;}catch(...){int hr=to_hresult();delete capture;return hr;}
+    stage=0;*result=nullptr;if(!window)return E_INVALIDARG;Capture* capture=new Capture();try{capture->init(x,y,w,h,0,cursor!=0,window);*result=capture;return S_OK;}catch(...){int hr=to_hresult();delete capture;return hr;}
 }
 extern "C" __declspec(dllexport) int __cdecl rr_poll_window(Capture* capture){
     if(!capture)return E_INVALIDARG;
@@ -888,13 +903,26 @@ extern "C" __declspec(dllexport) int __cdecl rr_snapshot_screen(int x,int y,int 
     }
     SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(nullptr,screen);return result;
 }
-extern "C" __declspec(dllexport) int __cdecl rr_snapshot_window(HWND window,int w,int h,int cursor,unsigned char* dest,int length){
+static int snapshotWindow(HWND window,int w,int h,int cursor,unsigned char* dest,int length,
+        int x0,int y0,int cropWidth,int cropHeight,DWORD clientPid=0,int clientX=0,int clientY=0){
+    if(x0<0||y0<0||cropWidth<1||cropHeight<1||(long long)x0+cropWidth>w||(long long)y0+cropHeight>h)return E_INVALIDARG;
     if(!window||!IsWindow(window)||!IsWindowVisible(window)||IsIconic(window)||IsHungAppWindow(window))return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
     if(!dest||w<1||h<1||w>16384||h>16384||(long long)w*h*4>length)return E_INVALIDARG;
     RECT outer{},visible{};if(!GetWindowRect(window,&outer))return E_FAIL;
     if(FAILED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,&visible,sizeof(visible))))visible=outer;
     int width=outer.right-outer.left,height=outer.bottom-outer.top,left=visible.left-outer.left,top=visible.top-outer.top;
-    if(visible.right-visible.left!=w||visible.bottom-visible.top!=h||left<0||top<0||left+w>width||top+h>height||width>16384||height>16384)return HRESULT_FROM_WIN32(ERROR_RETRY);
+    if(clientPid){
+        // Print the window at its native size, then copy just the validated
+        // client rectangle into the already reserved screenshot buffer.
+        DWORD owner=0;RECT inside{};POINT origin{};
+        if(!GetWindowThreadProcessId(window,&owner)||owner!=clientPid)return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
+        if(!QueryCaptureClientBounds(window,&inside,&origin)||inside.right!=w||inside.bottom!=h||
+           origin.x-visible.left!=clientX||origin.y-visible.top!=clientY||
+           clientX<0||clientY<0||(long long)clientX+w>visible.right-visible.left||
+           (long long)clientY+h>visible.bottom-visible.top)return HRESULT_FROM_WIN32(ERROR_RETRY);
+        left+=clientX;top+=clientY;
+    }else if(visible.right-visible.left!=w||visible.bottom-visible.top!=h)return HRESULT_FROM_WIN32(ERROR_RETRY);
+    if(left<0||top<0||left+w>width||top+h>height||width>16384||height>16384)return HRESULT_FROM_WIN32(ERROR_RETRY);
     HDC dc=CreateCompatibleDC(nullptr);if(!dc)return E_OUTOFMEMORY;
     BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-height;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
     void* pixels=nullptr;HBITMAP bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);if(!bitmap){DeleteDC(dc);return E_OUTOFMEMORY;}
@@ -902,12 +930,34 @@ extern "C" __declspec(dllexport) int __cdecl rr_snapshot_window(HWND window,int 
     memset(pixels,0,(size_t)width*height*4);HRESULT result=E_FAIL;
     if(PrintWindow(window,dc,2 /* PW_RENDERFULLCONTENT */)){
         GdiFlush();for(int y=0;y<h;y++)memcpy(dest+y*w*4,(unsigned char*)pixels+((y+top)*width+left)*4,w*4);
+        // PrintWindow may succeed before the first composition after ShowWindow.
+        // Both success codes return a complete image. Ignore alpha and the cursor.
+        // Only test the part requested by the caller. A painted title bar
+        // does not imply that DWM has composed the client area yet.
+        result=S_FALSE;
+        for(int y=y0;y<y0+cropHeight && result==S_FALSE;++y){
+            auto p=dest+(y*w+x0)*4;
+            for(int x=0;x<cropWidth;++x,p+=4){
+                if(p[0]|p[1]|p[2]){result=S_OK;break;}
+            }
+        }
         if(cursor){CURSORINFO ci{sizeof(ci)};if(GetCursorInfo(&ci)&&(ci.flags&CURSOR_SHOWING)&&PtInRect(&visible,ci.ptScreenPos)){
             CursorFrameClock clock;clock.draw(dc,ci,outer,CursorFrameClock::now());GdiFlush();
             for(int y=0;y<h;y++)memcpy(dest+y*w*4,(unsigned char*)pixels+((y+top)*width+left)*4,w*4);}}
-        result=S_OK;
     }
     SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);return result;
+}
+extern "C" __declspec(dllexport) int __cdecl rr_snapshot_window_client(HWND window,int w,int h,int cursor,unsigned char* dest,int length,
+        int pid,int x,int y){
+    if(pid<=0||x<0||y<0)return E_INVALIDARG;
+    return snapshotWindow(window,w,h,cursor,dest,length,0,0,w,h,(DWORD)pid,x,y);
+}
+extern "C" __declspec(dllexport) int __cdecl rr_snapshot_window_crop(HWND window,int w,int h,int cursor,unsigned char* dest,int length,
+        int x0,int y0,int cropWidth,int cropHeight){
+    return snapshotWindow(window,w,h,cursor,dest,length,x0,y0,cropWidth,cropHeight);
+}
+extern "C" __declspec(dllexport) int __cdecl rr_snapshot_window(HWND window,int w,int h,int cursor,unsigned char* dest,int length){
+    return rr_snapshot_window_crop(window,w,h,cursor,dest,length,0,0,w,h);
 }
 extern "C" __declspec(dllexport) void __cdecl rr_close(Capture* capture){delete capture;}
 extern "C" __declspec(dllexport) int __cdecl rr_stage(){return stage;}

@@ -78,7 +78,6 @@ public sealed partial class MainForm
         controls.MouseLeave+=(s,e)=>{if(showing)recordHint.Hide(controls);showing=false;};
         webcamRefresh.Tick+=(s,e)=>{webcamRefresh.Stop();DetectWebcam();};
         InitializeWebcamContextMenu();
-        controls.MouseUp+=(_,e)=>{var button=inputs["Webcam"];if(e.Button==MouseButtons.Right&&!button.Enabled&&button.Bounds.Contains(e.Location))button.ContextMenuStrip?.Show(controls,e.Location);};
         if(!preview)DetectWebcam();
         Disposed+=(s,e)=>webcamRefresh.Dispose();
     }

@@ -47,6 +47,8 @@ internal sealed class FrozenDesktop : IDisposable
     }
     internal Color ColorAt(Point p){p=Clamp(p);int i=((p.Y-Bounds.Top)*Bounds.Width+p.X-Bounds.Left)*4;return Color.FromArgb(Pixels[i+2],Pixels[i+1],Pixels[i]);}
     internal byte[] Crop(Rectangle rectangle)=>ScreenshotService.Crop(Pixels,Bounds.Size,new Rectangle(rectangle.X-Bounds.X,rectangle.Y-Bounds.Y,rectangle.Width,rectangle.Height));
+    internal byte[] PixelsForSave(Rectangle selection,bool ownsPixels)
+        =>ownsPixels&&selection==Bounds?Pixels:Crop(selection);
     public void Dispose(){backgroundCopy?.Dispose();contrastCopy?.Dispose();contrastTiles?.Dispose();contrastImage?.Dispose();Image.Dispose();if(pinnedPixels.IsAllocated)pinnedPixels.Free();}
 }
 internal sealed partial class FrozenSelectionForm : Form
@@ -60,16 +62,18 @@ internal sealed partial class FrozenSelectionForm : Form
     readonly Dictionary<Keys,(long Started,long Processed)> arrows=new();
     Size preferredInfoSize;
     long? inputTime;long lastCursorWarp=long.MinValue,lastMouseSampleTime=long.MinValue;bool keyboardCursorPending;
+    long inputStamp,lastWarpStamp;
     bool visualDirty=true,infoDirty=true;long lastInfoRefresh;
     PreviewState? infoPreview;Bitmap? infoImage;readonly PickerPaintBuffers paintBuffers;
     PreviewState? pendingPreview,paintedPreview;
     sealed record PreviewState(Point Pointer,Rectangle Monitor,Rectangle Selection,Rectangle Panel,bool LockX,bool LockY,bool Crosshair);
-    Point pointer,mousePosition;Point? anchor;bool lockX,lockY,cursorHidden,finishing,printScreenHandled;Keys direction;
+    Point pointer,mousePosition;Point? anchor;bool lockX,lockY,cursorHidden,finishing,printScreenDown;Keys direction;
     internal Rectangle SelectedArea;
     internal CaptureWindow? SelectedWindow;
     internal bool CopiedColor;
     internal bool PassiveInput;
     RegionCaptureInput? captureInput;
+    bool drainingInput;
     [DllImport("user32.dll",SetLastError=true)]static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
     protected override bool ShowWithoutActivation=>PassiveInput||base.ShowWithoutActivation;
     protected override CreateParams CreateParams{get{var p=base.CreateParams;if(PassiveInput)p.ExStyle|=0x08000000;return p;}}
@@ -84,7 +88,9 @@ internal sealed partial class FrozenSelectionForm : Form
     }
     internal void ApplyCapturedInput(RegionInputPacket packet)
     {
-        if(finishing||IsDisposed)return;long? previous=inputTime;inputTime=packet.Time;
+        if(finishing||IsDisposed)return;
+        var previous=(inputTime,inputStamp);
+        inputTime=packet.Time;inputStamp=packet.SampleStamp;
         try
         {
             if(packet.Button!=MouseButtons.None)
@@ -94,12 +100,14 @@ internal sealed partial class FrozenSelectionForm : Form
             }
             else if(packet.Down)
             {
-                bool handled=HandleKey(packet.Key);if((packet.Key&Keys.KeyCode)==Keys.PrintScreen)printScreenHandled=handled;
+                if((packet.Key&Keys.KeyCode)!=Keys.Escape)UpdateMouse(packet.Position,button:true);
+                if((packet.Key&Keys.KeyCode)==Keys.PrintScreen)printScreenDown=true;
+                bool handled=HandleKey(packet.Key);
                 if(handled&&!finishing){SynchronizeCursor();FlushPreview(true);}
             }
             else OnKeyUp(new KeyEventArgs(packet.Key));
         }
-        finally{inputTime=previous;}
+        finally{(inputTime,inputStamp)=previous;}
     }
     readonly bool showBackgroundCropNotice;
     internal FrozenSelectionForm(FrozenDesktop desktop,Settings settings,bool clientOnly,bool showBackgroundCropNotice=false)
@@ -108,7 +116,8 @@ internal sealed partial class FrozenSelectionForm : Form
         if(clientOnly)windows=WindowCapture.Enumerate(true).Where(w=>!settings.ExcludeMainWindowFromCapture||w.ProcessId!=Environment.ProcessId).ToList();
         AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;Bounds=desktop.Bounds;KeyPreview=true;SetStyle(ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint,true);DoubleBuffered=false;Font=selectionFont;
         preferredInfoSize=MeasureInfoSize();
-        mousePosition=Cursor.Position;pointer=desktop.Clamp(mousePosition);
+        // Measure deltas in the same bounds as the logical pointer, even after a display change.
+        mousePosition=pointer=desktop.Clamp(Cursor.Position);
         repeat.Tick+=(s,e)=>{repeat.Stop();SynchronizeMotion(MotionClock());};
         previewTimer.Tick+=(s,e)=>RefreshPreview(false);
         Shown+=(s,e)=>{StartupBenchmarks.Probe?.Invoke("picker-before-affinity");Native.SetWindowDisplayAffinity(Handle,0x11);StartupBenchmarks.Probe?.Invoke("picker-affinity-ready");Cursor.Hide();cursorHidden=true;previewTimer.Start();if(!PassiveInput)Activate();};
@@ -133,21 +142,27 @@ internal sealed partial class FrozenSelectionForm : Form
             else{if(anchor==null)return;SelectedArea=Selection;}
         }
         repeat.Stop();previewTimer.Stop();arrows.Clear();direction=Keys.None;
-        if(accept){keyboardCursorPending=true;SynchronizeCursor();}
+        if(accept){keyboardCursorPending=true;SynchronizeCursor(final:true);}
         finishing=true;captureInput?.End();DialogResult=accept?DialogResult.OK:DialogResult.Cancel;Close();
     }
     void PollPhysicalMouse()
     {
-        if(!Visible||finishing)return;var position=Cursor.Position;
+        if(!Visible||finishing)return;var position=desktop.Clamp(Cursor.Position);
         if(position!=mousePosition)UpdateMouse(position,polled:true);
     }
     void UpdateMouse(Point position,bool button=false,bool polled=false)
     {
         long time=polled?MotionClock():inputTime??MotionClock();
-        if(!CapturePointerPolicy.AcceptSample(time,lastMouseSampleTime,lastCursorWarp,button))return;
+        // A new press can share the same system tick as a completed keyboard warp.
+        if(button&&inputStamp!=0)
+        {
+            if(inputStamp<=lastWarpStamp)return;
+        }
+        else if(!CapturePointerPolicy.AcceptSample(time,lastMouseSampleTime,lastCursorWarp,button))return;
         // Polling covers windows that receive mouse-move messages instead of our overlay.
         // Delta tracking retains a keyboard correction even when Windows rejects a warp.
         SynchronizeMotion(time);
+        position=desktop.Clamp(position);
         var next=CapturePointerPolicy.Move(pointer,mousePosition,position,desktop.Bounds,lockX,lockY);
         mousePosition=position;lastMouseSampleTime=Math.Max(lastMouseSampleTime,time);SetPointer(next);
     }
@@ -164,9 +179,9 @@ internal sealed partial class FrozenSelectionForm : Form
         uint modifiers=((data&Keys.Alt)!=0?1u:0)|((data&Keys.Control)!=0?2u:0)|((data&Keys.Shift)!=0?4u:0);
         return (p.Mod&7)==modifiers&&p.Key==(uint)(data&Keys.KeyCode);
     }
+    // Operate on the logical pointer set by the input source, including explicit test coordinates.
     internal bool HandleKey(Keys data)
     {
-        PollPhysicalMouse();
         SynchronizeMotion(inputTime??MotionClock());
         var key=data&Keys.KeyCode;
         if(key==Keys.Escape){Finish(false);return true;}
@@ -178,6 +193,13 @@ internal sealed partial class FrozenSelectionForm : Form
         return false;
     }
     [DllImport("user32.dll")]static extern int GetMessageTime();
+    [DllImport("user32.dll")]static extern uint GetMessagePos();
+    void SampleKeyMessage()
+    {
+        if(!Visible||finishing)return;
+        var pos=GetMessagePos();
+        UpdateMouse(new Point(unchecked((short)pos),unchecked((short)(pos>>16))),button:true);
+    }
     long MessageTime()
     {
         // Input queued during a slow paint must stop movement at the input time,
@@ -185,10 +207,26 @@ internal sealed partial class FrozenSelectionForm : Form
         uint age=unchecked((uint)Environment.TickCount-(uint)GetMessageTime());
         return age<10000?MotionClock()-age:MotionClock();
     }
+    internal void DrainCapturedInput(System.Collections.Concurrent.ConcurrentQueue<RegionInputPacket> packets)
+    {
+        if(drainingInput||!packets.TryDequeue(out var packet))return;
+        // Warping between queued keys would invalidate the later packets' physical coordinates.
+        drainingInput=true;
+        try
+        {
+            do
+            {
+                ApplyCapturedInput(packet);
+                if(finishing||IsDisposed)return;
+            }while(packets.TryDequeue(out packet));
+        }
+        finally{drainingInput=false;}
+        SynchronizeCursor();
+    }
     protected override void WndProc(ref Message m)
     {
         if(PassiveInput&&m.Msg==0x21){m.Result=(IntPtr)3;return;}
-        if(m.Msg==RegionCaptureInput.MessageId){while(captureInput?.TryRead(out var packet)==true){ApplyCapturedInput(packet);if(finishing||IsDisposed)break;}return;}
+        if(m.Msg==RegionCaptureInput.MessageId){if(captureInput!=null)DrainCapturedInput(captureInput.Packets);return;}
         long? previous=inputTime;
         var previousPaint=nativePaintRegion;using var update=m.Msg==0xF?ReadUpdateRegion():null;if(update is not null)nativePaintRegion=update;
         if(m.Msg is 0x101 or 0x105 or 0x200 or 0x201 or 0x204)inputTime=MessageTime();
@@ -199,7 +237,15 @@ internal sealed partial class FrozenSelectionForm : Form
         long? previous=inputTime;if(msg.Msg is 0x100 or 0x104)inputTime=MessageTime();
         try
         {
-            bool handled=HandleKey(keyData);if((keyData&Keys.KeyCode)==Keys.PrintScreen)printScreenHandled=handled;
+            if((keyData&Keys.KeyCode)==Keys.PrintScreen)
+            {
+                if(printScreenDown)return true;
+                printScreenDown=true;
+                if(Native.WindowsKeyDown())return base.ProcessCmdKey(ref msg,keyData);
+            }
+            if(msg.Msg is 0x100 or 0x104)SampleKeyMessage();
+            else PollPhysicalMouse();
+            bool handled=HandleKey(keyData);
             if(handled&&!finishing){SynchronizeCursor();FlushPreview(true);}return handled||base.ProcessCmdKey(ref msg,keyData);
         }
         finally{inputTime=previous;}
@@ -207,7 +253,12 @@ internal sealed partial class FrozenSelectionForm : Form
     protected override void OnKeyUp(KeyEventArgs e)
     {
         SynchronizeMotion(inputTime??MotionClock());
-        if(e.KeyCode==Keys.PrintScreen){if(!printScreenHandled)HandleKey(e.KeyData);printScreenHandled=false;}
+        if(e.KeyCode==Keys.PrintScreen)
+        {
+            bool releaseOnly=!printScreenDown;
+            printScreenDown=false;
+            if(releaseOnly&&!Native.WindowsKeyDown()){SampleKeyMessage();HandleKey(e.KeyData);}
+        }
         base.OnKeyUp(e);
         if(arrows.Remove(e.KeyCode)){direction=arrows.Keys.LastOrDefault();if(arrows.Count==0)repeat.Stop();SynchronizeCursor();FlushPreview(true);}
     }
@@ -230,10 +281,22 @@ internal sealed partial class FrozenSelectionForm : Form
     }
     void MoveArrow(Keys key,long steps){var delta=ArrowDelta(key,steps);MovePointer(delta.X,delta.Y);}
     void MovePointer(long dx,long dy){SetPointer(new Point((int)Math.Clamp(pointer.X+dx,desktop.Bounds.Left,desktop.Bounds.Right-1),(int)Math.Clamp(pointer.Y+dy,desktop.Bounds.Top,desktop.Bounds.Bottom-1)));keyboardCursorPending=true;}
-    void SynchronizeCursor()
+    void SynchronizeCursor(bool final=false)
     {
+        if(drainingInput&&!final)return;
         if(!Visible||!CapturePointerPolicy.NeedsWarp(keyboardCursorPending,lockX,lockY,direction!=Keys.None))return;
-        if(Cursor.Position!=pointer){Cursor.Position=pointer;mousePosition=Cursor.Position;lastCursorWarp=MotionClock();lastMouseSampleTime=Math.Max(lastMouseSampleTime,lastCursorWarp);}
+        var before=Cursor.Position;
+        if(before!=pointer)
+        {
+            Cursor.Position=pointer;
+            var after=Cursor.Position;
+            // If Windows denied the warp, keep the last processed physical sample as the delta origin.
+            if(after!=before)
+            {
+                lastWarpStamp=System.Diagnostics.Stopwatch.GetTimestamp();
+                mousePosition=desktop.Clamp(after);lastCursorWarp=MotionClock();lastMouseSampleTime=Math.Max(lastMouseSampleTime,lastCursorWarp);
+            }
+        }
         keyboardCursorPending=false;
     }
     PreviewState CurrentPreview()

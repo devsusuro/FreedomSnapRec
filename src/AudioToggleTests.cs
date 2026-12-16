@@ -94,6 +94,39 @@ internal static class AudioToggleTests
             using var wave=new WaveFileReader(audio.Paths.Single());byte[] bytes=new byte[480];
             if(wave.Read(bytes,0,480)!=480||bytes.Any(b=>b!=128)||input.Any(b=>b!=255)||!audio.HasRecordedInput)throw new Exception("Mute PCM8");
         })));
+        foreach(bool mic in new[]{false,true})
+            Check("After compression: first enable during pause, stop without resuming / "+(mic?"mic":"system"),()=>Pump(Task.Run(async()=>
+            {
+                var settings=Config(mic?"late-stop-mic":"late-stop-system");
+                settings.AudioCompressionTiming="After";
+                settings.SampleRate=mic?48000:44100;
+                Directory.CreateDirectory(settings.OutputFolder);
+                await X265Availability.ForRecording(settings);
+                using var audio=new AudioCaptureSession(settings,Path.Combine(settings.OutputFolder,"rec"),Formats,honorInputStates:true);
+                audio.Start();
+                await Task.Delay(150);
+                audio.SetPaused(true);
+                audio.SetInputEnabled(mic,true);
+                if(mic)audio.SetInputEnabled(true,false);
+                await audio.StopAsync();
+                var track=audio.Tracks.Single();
+                int rate=Formats[mic?1:0].SampleRate;
+                if(track.SampleRate!=rate||track.OffsetFrames<=0||Math.Abs(track.OffsetFrames-audio.ElapsedSeconds*rate)>1.01)
+                    throw new Exception("Late input offset moved");
+                using(var wav=new WaveFileReader(track.Path))
+                    if(wav.SampleCount!=(rate+199L)/200)throw new Exception("Unexpected resampling tail length");
+
+                var args=new List<string>{"-hide_banner","-nostdin","-n","-abort_on","empty_output_stream"};
+                RecordingAudioTrack.AddInputs(args,audio.Tracks);
+                RecordingAudioTrack.MapPcm(args,audio.Tracks,0,output:audio.OutputLayout,sampleRate:settings.SampleRate);
+                args.AddRange(AudioEncodingOptions.Build(settings,audio.OutputLayout));
+                string output=Path.Combine(settings.OutputFolder,"late.m4a");
+                args.Add(output);
+                await FinalRecordingMux.RunForSave(args);
+                double seconds=(await Decode([output],Path.Combine(settings.OutputFolder,"late.pcm"))).Length/48000.0;
+                if(seconds<audio.ElapsedSeconds-.01||seconds>audio.ElapsedSeconds+.04)
+                    throw new Exception("Late audio duration: "+seconds);
+            })));
         Check("A late input cannot overwrite a file occupying its WAV path",()=>Pump(Task.Run(async()=>
         {
             var settings=Config("late-collision");await X265Availability.ForRecording(settings);settings.AudioCompressionTiming="After";Directory.CreateDirectory(settings.OutputFolder);

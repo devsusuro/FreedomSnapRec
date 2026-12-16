@@ -2,6 +2,23 @@ namespace FreedomSnapRec;
 
 static class Program
 {
+    // DoEvents alone can leave a test without a WinForms synchronization context.
+    // Dispatch on the STA message loop so awaits resume on the form's owner.
+    internal static void RunScreenshotUiTest(Action test)
+    {
+        if(Application.MessageLoop){test();return;}
+        using var loop=new ApplicationContext();
+        using var dispatcher=new Control();
+        _=dispatcher.Handle;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure=null;
+        dispatcher.BeginInvoke((Action)(()=>{
+            try{test();}
+            catch(Exception error){failure=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);}
+            finally{loop.ExitThread();}
+        }));
+        Application.Run(loop);
+        failure?.Throw();
+    }
     /// <summary>
     ///  The main entry point for the application.
     /// </summary>
@@ -90,13 +107,14 @@ static class Program
         if(args.Length>1&&args[0]=="--hotkey-notice-test")Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.EnableVisualStyles();
         if(args.Length>1&&args[0]=="--capture-naming-test"){CaptureNamingTests.Run(Path.GetFullPath(args[1]));return;}
-        if(args.Length>1&&args[0]=="--notice-dx-test"){NoticeAndDxTests.Run(Path.GetFullPath(args[1]));return;}
+        if(args.Length>1&&args[0]=="--notice-dx-test"){RunScreenshotUiTest(()=>NoticeAndDxTests.Run(Path.GetFullPath(args[1])));return;}
         if(args.Length==3&&args[0]=="--game-fps-live-check"){GameFpsLiveCheck.Run(int.Parse(args[1]),Path.GetFullPath(args[2]));return;}
         if(args.Length>1&&args[0]=="--game-fps-test"){GameFpsTests.Run(Path.GetFullPath(args[1]));return;}
         if(args.Length>1&&args[0]=="--game-fps-final-test"){GameFpsTests.Run(Path.GetFullPath(args[1]),true);return;}
         if(args.Length>1&&args[0] is "--legacy-draw-test" or "--legacy-draw-baseline"){LegacyDrawTests.Run(Path.GetFullPath(args[1]),args[0]=="--legacy-draw-baseline");return;}
-        if(args.Length>1&&args[0]=="--directx-screenshot-test"){DirectXScreenshotTests.Run(Path.GetFullPath(args[1]));return;}
-        if(args.Length>1&&args[0]=="--directx-screenshot-final-test"){DirectXScreenshotTests.Run(Path.GetFullPath(args[1]),true);return;}
+        if(args.Length>1&&args[0]=="--directx-screenshot-test"){RunScreenshotUiTest(()=>DirectXScreenshotTests.Run(Path.GetFullPath(args[1])));return;}
+        if(args.Length>1&&args[0]=="--directx-screenshot-final-test"){RunScreenshotUiTest(()=>DirectXScreenshotTests.Run(Path.GetFullPath(args[1]),true));return;}
+        if(args.Length>1&&args[0]=="--directx-screenshot-warm-test"){RunScreenshotUiTest(()=>DirectXScreenshotTests.Run(Path.GetFullPath(args[1]),focused:true,prewarm:true));return;}
         if(args.Length>1&&args[0] is "--legacy-overlay-baseline" or "--legacy-overlay-sweep" or "--legacy-format-sweep"){DxVersionSweepTests.Legacy(Path.GetFullPath(args[1]),args[0]=="--legacy-overlay-baseline",args[0]=="--legacy-format-sweep");return;}
         if(args.Length>1&&args[0] is "--dx12-format-sweep" or "--dx12-format-baseline"){DxVersionSweepTests.Dx12(Path.GetFullPath(args[1]),args[0]=="--dx12-format-baseline");return;}
         if(args.Length>1&&args[0]=="--dxgi-tenbit-test"){DxgiOverlayTests.Run(Path.GetFullPath(args[1]),false,true);return;}
@@ -266,19 +284,19 @@ static class Program
 #endif
             if(args.Length>1 && args[0]=="--recovery-test") {Task.Run(()=>RecoveryTests.Run(Path.GetFullPath(args[1]))).GetAwaiter().GetResult();return;}
             if(args.Length>1 && args[0]=="--recovery-crash-child") {RecoveryTests.CrashChild(Path.GetFullPath(args[1]));return;}
-            if(args.Length>1 && args[0]=="--recording-screenshot-test") {RecordingScreenshotTests.Run(Path.GetFullPath(args[1]));return;}
-            if(args.Length>1 && args[0]=="--screenshot-speed-test") {ScreenshotSpeedTests.Run(Path.GetFullPath(args[1]));return;}
-            if(args.Length>1 && args[0]=="--screenshot-queue-test") {ScreenshotQueueTests.Run(Path.GetFullPath(args[1]));return;}
+            if(args.Length>1 && args[0]=="--recording-screenshot-test") {RunScreenshotUiTest(()=>RecordingScreenshotTests.Run(Path.GetFullPath(args[1])));return;}
+            if(args.Length>1 && args[0]=="--screenshot-speed-test") {RunScreenshotUiTest(()=>ScreenshotSpeedTests.Run(Path.GetFullPath(args[1])));return;}
+            if(args.Length>1 && args[0]=="--screenshot-queue-test") {RunScreenshotUiTest(()=>ScreenshotQueueTests.Run(Path.GetFullPath(args[1])));return;}
             if(args.Length>1 && args[0]=="--pending-ui-test") {PendingUiTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--encoder-preflight-test") {EncoderPreflightTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--markdown-help-test") {MarkdownHelpTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--sound-preview-test") {SoundPreviewTests.Run(Path.GetFullPath(args[1]));return;}
-            if(args.Length>1 && args[0]=="--screenshot-sound-test") {ScreenshotSoundTests.Run(Path.GetFullPath(args[1]));return;}
-            if(args.Length>1 && args[0]=="--timing-active-window-test") {TimingActiveWindowTests.Run(Path.GetFullPath(args[1]));return;}
+            if(args.Length>1 && args[0]=="--screenshot-sound-test") {RunScreenshotUiTest(()=>ScreenshotSoundTests.Run(Path.GetFullPath(args[1])));return;}
+            if(args.Length>1 && args[0]=="--timing-active-window-test") {RunScreenshotUiTest(()=>TimingActiveWindowTests.Run(Path.GetFullPath(args[1])));return;}
             if(args.Length>1 && args[0]=="--picker-render-test") {PickerRenderTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--motion-scroll-test") {MotionScrollTests.Run(Path.GetFullPath(args[1]));return;}
-            if(args.Length>1 && args[0]=="--hotkey-picker-test") {HotkeyPickerTests.Run(Path.GetFullPath(args[1]));return;}
-            if(args.Length>1 && args[0]=="--capture-selection-test") {CaptureSelectionTests.Run(Path.GetFullPath(args[1]));return;}
+            if(args.Length>1 && args[0]=="--hotkey-picker-test") {RunScreenshotUiTest(()=>HotkeyPickerTests.Run(Path.GetFullPath(args[1])));return;}
+            if(args.Length>1 && args[0]=="--capture-selection-test") {RunScreenshotUiTest(()=>CaptureSelectionTests.Run(Path.GetFullPath(args[1])));return;}
             if(args.Length>1 && args[0]=="--output-names-test") {OutputNameTests.Run(Path.GetFullPath(args[1])).GetAwaiter().GetResult();return;}
             if(args.Length>1 && args[0]=="--name-reservation-child") {OutputNameTests.Child(Path.GetFullPath(args[1]),false);return;}
             if(args.Length>1 && args[0]=="--name-lock-child") {OutputNameTests.Child(Path.GetFullPath(args[1]),true);return;}
@@ -286,7 +304,7 @@ static class Program
             if(args.Length>1 && args[0]=="--storage-ui-test") {StorageUiTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--help-ui-test") {HelpUiTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--lossless-test") {LosslessTests.Run(Path.GetFullPath(args[1])).GetAwaiter().GetResult();return;}
-            if(args.Length>1 && args[0]=="--screenshot-test") {ScreenshotTests.Run(Path.GetFullPath(args[1]));return;}
+            if(args.Length>1 && args[0]=="--screenshot-test") {RunScreenshotUiTest(()=>ScreenshotTests.Run(Path.GetFullPath(args[1])));return;}
             if(args.Length>1 && args[0]=="--compact-quality-test") {CompactQualityTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--quality-test") {QualityTests.Run(Path.GetFullPath(args[1])).GetAwaiter().GetResult();return;}
             if(args.Length>1 && args[0]=="--flow-stability-test") {FlowStabilityTests.Run(Path.GetFullPath(args[1]),args.Length>2?args[2]:null);return;}

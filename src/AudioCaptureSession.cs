@@ -589,17 +589,15 @@ internal sealed class AudioCaptureSession : IDisposable
                 {
                     // Stop may win the race with BeginVideo. Do not include initialization time.
                     long last=waitingForVideo?source.StartFrame:AudioFrameAt(ClockElapsed,source.Format.SampleRate);
-                    // A resampler can consume a few input samples without emitting
-                    // a packet. Give each live pipe at least 5 ms when converting.
-                    // PadTo only appends missing silence, preserving the start offset.
-                    if(live is not null)
+                    // A very short resampled tail can yield no packet or invalid
+                    // timestamps after adelay. Keep the original offset and append
+                    // only missing silence for live pipes and late-starting WAVs.
+                    if(live is not null||(source.Writer is not null&&source.StartFrame>0))
                     {
                         int rate=source.Format.SampleRate;
                         long minimum=rate==audioSettings.SampleRate?1:(rate+199L)/200;
                         last=Math.Max(last,source.StartFrame+minimum);
                     }
-                    else if(source.StartFrame>0&&source.Frames==source.StartFrame)
-                        last=Math.Max(last,source.StartFrame+1);
                     PadTo(source,last);
                 }
             foreach(var source in sources)source.Writer?.Dispose();

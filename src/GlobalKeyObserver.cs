@@ -16,16 +16,23 @@ internal sealed class GlobalKeyObserver:IDisposable
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]static extern IntPtr GetModuleHandle(string? name);
     [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")]static extern bool PostThreadMessage(uint thread,uint message,IntPtr w,IntPtr l);
-    readonly Hook callback;readonly Thread thread;readonly Action<int,int> dispatch;readonly Action<uint> maskMenu;readonly HashSet<uint> held=[];readonly object gate=new();bool escapeHeld;
+    readonly Hook callback;readonly Thread? thread;readonly Action<int,int> dispatch;readonly Action<uint> maskMenu;readonly HashSet<uint> held=[];readonly object gate=new();bool escapeHeld;
     sealed record Configuration(Binding[] Bindings,int Epoch,bool Pass);
     Configuration configuration=new([],0,false);IntPtr hook;uint threadId;bool disposed;int escape;
     Binding[] drawingBindings=[];readonly HashSet<uint> drawingHeld=[];
     readonly HashSet<uint> shortcutHeld=[];
     internal void ConfigureDrawingClear(Binding? binding)=>Volatile.Write(ref drawingBindings,binding is {} b?[b]:[]);
     internal bool EscapeEnabled{get=>Volatile.Read(ref escape)!=0;set=>Volatile.Write(ref escape,value?1:0);}
+    // Manually delivered test input must not share pressed keys with the desktop.
+    internal static GlobalKeyObserver ForSimulation(Action<int,int> dispatch,Action<uint>? maskMenu=null)
+        =>new(dispatch,maskMenu??(_=>{}),observeDesktop:false);
     internal GlobalKeyObserver(Action<int,int> dispatch,Action<uint>? maskMenu=null)
+        :this(dispatch,maskMenu,observeDesktop:true){}
+    GlobalKeyObserver(Action<int,int> dispatch,Action<uint>? maskMenu,bool observeDesktop)
     {
-        this.dispatch=dispatch;this.maskMenu=maskMenu??(mods=>ShortcutMenuMask.SuppressAlt(mods));callback=OnKey;var ready=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        this.dispatch=dispatch;this.maskMenu=maskMenu??(mods=>ShortcutMenuMask.SuppressAlt(mods));callback=OnKey;
+        if(!observeDesktop)return;
+        var ready=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         thread=new Thread(()=>
         {
             try{threadId=GetCurrentThreadId();using var context=new ApplicationContext();using var sink=new Control();_=sink.Handle;hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);if(hook==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());ready.TrySetResult();Application.Run(context);}
@@ -71,5 +78,7 @@ internal sealed class GlobalKeyObserver:IDisposable
         }
     }
 
-    public void Dispose(){if(disposed)return;disposed=true;Configure([],0);EscapeEnabled=false;PostThreadMessage(threadId,0x12,IntPtr.Zero,IntPtr.Zero);if(Thread.CurrentThread!=thread)thread.Join(2000);GC.KeepAlive(callback);}
+    public void Dispose(){if(disposed)return;disposed=true;Configure([],0);EscapeEnabled=false;
+        if(thread is null)return;
+        PostThreadMessage(threadId,0x12,IntPtr.Zero,IntPtr.Zero);if(Thread.CurrentThread!=thread)thread.Join(2000);GC.KeepAlive(callback);}
 }

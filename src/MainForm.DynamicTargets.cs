@@ -15,7 +15,7 @@ public sealed partial class MainForm
     {
         if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
         if(policy is not ("PointerDisplay" or "ActiveWindow" or "ActiveWindowClient"))throw new ArgumentException(nameof(policy));
-        RememberRectangle();settings.GameWindowAutoDetect=false;autoGameRevision++;
+        BeginTargetSelection();settings.GameWindowAutoDetect=false;
         settings.RecordingTargetPolicy=policy;settings.CaptureWindowHandle=0;settings.CaptureWindowProcessId=0;
         settings.CaptureTarget=policy=="PointerDisplay"?"Display":"Window";
         settings.CaptureWindowClientOnly=policy=="ActiveWindowClient";
@@ -40,7 +40,7 @@ public sealed partial class MainForm
             }
             var target=RecordingWindowSource(window)??throw new InvalidOperationException(L.T("target.windowUnavailable"));
             bool client=policy=="ActiveWindowClient";
-            if(!WindowCapture.TryTargetBounds(target.Handle,client,out var bounds)||bounds.Width<16||bounds.Height<16)
+            if(!WindowCapture.TryTargetBounds(target.Handle,client,out var bounds)||bounds.Width<16||bounds.Height<16||!WindowCapture.OwnedBy(target.Handle,target.ProcessId))
                 throw new InvalidOperationException(L.T("target.windowUnavailable"));
             settings.CaptureTarget="Window";settings.CaptureWindowClientOnly=client;settings.CaptureDisplay="";
             settings.CaptureWindowHandle=target.Handle.ToInt64();settings.CaptureWindowProcessId=target.ProcessId;

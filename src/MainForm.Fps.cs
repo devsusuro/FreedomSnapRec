@@ -13,9 +13,7 @@ public sealed partial class MainForm
         fpsButton.Size=inputs["Drawing"].Size;
         fpsButton.Click+=(_,_)=>CycleFpsDisplay();
         var menu=new AppContextMenuStrip();
-        var open=new ToolStripMenuItem(L.T("fps.menu"));menu.Items.Add(open);fpsButton.ContextMenuStrip=menu;
-        open.Click+=(_,_)=>Try(()=>OpenAdvancedSettings(5));
-        menu.Opening+=(_,_)=>{open.Text=L.T("fps.menu");open.Enabled=!TargetBusy;};
+        AddToolbarSettings(menu,"fps.menu",5);fpsButton.ContextMenuStrip=menu;
         fpsButton.MouseEnter+=(_,_)=>RefreshFpsHint();
         RefreshFpsButton();
         Disposed+=(_,_)=>{gameFps?.Dispose();fpsButton.Image?.Dispose();fpsWindow.Dispose();menu.Dispose();};

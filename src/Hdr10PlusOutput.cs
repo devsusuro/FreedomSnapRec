@@ -249,7 +249,8 @@ internal static class Hdr10PlusOutput
     static async Task Check(Process process,Task<string> errors)
     {
         await process.WaitForExitAsync();
-        if(process.ExitCode!=0)throw new IOException(await errors);
+        string log=await errors.ConfigureAwait(false);
+        if(FinalRecordingMux.FailedErrorOnly(process.ExitCode,log))throw new IOException(log);
     }
 
     static void Stop(Process process)

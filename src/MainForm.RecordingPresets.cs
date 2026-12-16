@@ -79,7 +79,7 @@ public sealed partial class MainForm
         changingLanguage=changingLiveAudio=changingWebcam=changingGain=changingKeyframeUnit=updatingAviFixedFps=true;panel.SuspendLayout();
         try
         {
-            autoGameRevision++;RecordingPreset.Copy(draft,settings);videoLosslessRequested=draft.VideoLossless;settings.CaptureWindowHandle=draft.CaptureWindowHandle;settings.CaptureWindowProcessId=draft.CaptureWindowProcessId;settings.Area=draft.Area;
+            InvalidateTargetRequests();RecordingPreset.Copy(draft,settings);videoLosslessRequested=draft.VideoLossless;settings.CaptureWindowHandle=draft.CaptureWindowHandle;settings.CaptureWindowProcessId=draft.CaptureWindowProcessId;settings.Area=draft.Area;
             nonWindowCaptureApi=null;aviFixedFpsForced=false;
             void Combo(string key,string value){var box=(ComboBox)inputs[key];box.SelectedItem=box.Items.Cast<object>().FirstOrDefault(x=>x is LocalizedChoice c?c.Value==value:x.ToString()==value);if(box.SelectedIndex<0)throw new InvalidDataException(L.T("recPresets.invalid"));}
             Combo("Container",draft.Container);Combo("Codec",draft.Codec);direct.Checked=!settings.ShowWindowsAutomaticEncoding||draft.EncodingMode=="Direct";automatic.Checked=!direct.Checked;

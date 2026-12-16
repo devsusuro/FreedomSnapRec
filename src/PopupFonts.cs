@@ -72,23 +72,54 @@ internal sealed class AppContextMenuStrip:System.Windows.Forms.ContextMenuStrip
     readonly AppToolTip tips=new(){AutoPopDelay=12000};
     readonly HashSet<ToolStripDropDown> attached=new();
     internal AppContextMenuStrip(){Font=PopupFonts.Font;Attach(this);}
+    void AttachOpening(object? sender,EventArgs e)
+    {
+        if(sender is ToolStripMenuItem parent)Attach(parent.DropDown);
+    }
     void Attach(ToolStripDropDown menu)
     {
         if(!attached.Add(menu))return;
+        menu.Disposed+=(_,_)=>attached.Remove(menu);
         menu.Font=PopupFonts.Font;menu.ShowItemToolTips=false;
+        string text="";
+        ToolStripItem? current=null;
+        void ShowTip(ToolStripItem? item)
+        {
+            var next=item?.ToolTipText??"";
+            if(next.Length==0){ClearTip(null,EventArgs.Empty);return;}
+            current=item;
+            if(next==text)return;
+            text=next;tips.SetToolTip(menu,next);
+        }
+        void EnterItem(object? sender,EventArgs e)=>ShowTip(sender as ToolStripItem);
+        void LeaveItem(object? sender,EventArgs e)
+        {
+            if(ReferenceEquals(current,sender))ClearTip(null,EventArgs.Empty);
+        }
         void Add(ToolStripItem item)
         {
-            if(item is ToolStripMenuItem parent)Attach(parent.DropDown);
+            item.MouseEnter+=EnterItem;
+            item.MouseLeave+=LeaveItem;
+            if(item is ToolStripMenuItem parent)parent.DropDownOpening+=AttachOpening;
         }
+        menu.ItemRemoved+=(_,e)=>
+        {
+            if(e.Item is not {} item)return;
+            LeaveItem(item,EventArgs.Empty);
+            item.MouseEnter-=EnterItem;
+            item.MouseLeave-=LeaveItem;
+            if(item is ToolStripMenuItem parent)parent.DropDownOpening-=AttachOpening;
+        };
         menu.ItemAdded+=(_,e)=>{if(e.Item is {} item)Add(item);};
         foreach(ToolStripItem item in menu.Items)Add(item);
-        string text="";
-        menu.MouseMove+=(_,e)=>
+        menu.MouseMove+=(_,e)=>ShowTip(menu.GetItemAt(e.Location));
+        void ClearTip(object? sender,EventArgs e)
         {
-            var next=menu.GetItemAt(e.Location)?.ToolTipText??"";
-            if(next==text)return;text=next;tips.SetToolTip(menu,next);
-        };
-        menu.MouseLeave+=(_,_)=>{text="";tips.Hide(menu);tips.SetToolTip(menu,"");};
+            if(text.Length==0)return;
+            current=null;text="";tips.Hide(menu);tips.SetToolTip(menu,"");
+        }
+        menu.MouseLeave+=ClearTip;
+        menu.Closed+=ClearTip;
     }
     protected override void Dispose(bool disposing){if(disposing)tips.Dispose();base.Dispose(disposing);}
 }

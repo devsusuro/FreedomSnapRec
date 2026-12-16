@@ -251,7 +251,7 @@ public sealed class RecordingSession : IRecordingSession, IAudioInputControl, IA
                 await WaitForReadableFile(rawPath);
                 args.AddRange(new[]{"-i",rawPath});inputIndex++;
             }
-            RecordingAudioTrack.AddInputs(args,tracks,trim,video?settings.Container:null);
+            await RecordingAudioTrack.AddRecordingInputs(args,tracks,settings,video?settings.Container:null,trim);
             if(!video)args.Add("-vn");
             else
             {
@@ -265,7 +265,7 @@ public sealed class RecordingSession : IRecordingSession, IAudioInputControl, IA
             }
             else
             {
-                RecordingAudioTrack.MapPcm(args,tracks,inputIndex,trimSeconds:trim,output:audio!.OutputLayout,sampleRate:settings.SampleRate);
+                RecordingAudioTrack.MapRecordingPcm(args,tracks,inputIndex,settings,video?settings.Container:null,audio!.OutputLayout,trim);
                 args.AddRange(AudioEncodingOptions.Build(settings,audio.OutputLayout));
             }
             Mp4OutputOptions.Add(args,settings);
@@ -273,8 +273,7 @@ public sealed class RecordingSession : IRecordingSession, IAudioInputControl, IA
             if(video&&settings.Container=="avi")args.AddRange(new[]{"-fps_mode","cfr","-r",settings.Fps.ToString()});
             using var staged=new StagedRecordingOutput(outputName!);
             args.Add(staged.Path);
-            var result=await FinalRecordingMux.Run(args);FinalizationLog=result.Log;
-            if(result.Code!=0)throw new Exception(result.Log);
+            await FinalRecordingMux.RunForSave(args,log=>FinalizationLog=log);
             if(video)await FinalRecordingMux.RequireVideo(staged.Path);
             string outputPath=staged.Commit();
             string cleanupWarning=RecordingTemporaryFiles.Cleanup([rawPath,..audio?.TemporaryPaths??Array.Empty<string>()]);

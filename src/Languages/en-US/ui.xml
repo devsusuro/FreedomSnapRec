@@ -301,10 +301,15 @@ Frames skipped due to encoding backpressure: {0}</text>
   <text id="screenshot.subsamplingSummary">4:4:4 preserves color resolution and sharper colored text and edges.</text>
   <text id="screenshot.qualityInvalid">Enter a whole-number JPG quality from 1 to 100.</text>
   <text id="screenshot.audioOnly">Screenshots are unavailable for audio-only recording. Select a screen target.</text>
+  <text id="screenshot.windowChanged">The window size or client area changed during capture. Try again after the window stops changing.</text>
   <text id="screenshot.timeout">No screenshot image arrived within 5 seconds. Check the capture method and target.</text>
   <text id="screenshot.invalid">Check the screenshot format, quality, dimensions and subsampling settings.</text>
   <text id="screenshot.encodeError">Screenshot save failed (0x{0:X8}). Check folder permissions and free space.</text>
   <text id="screenshot.capturing">Capturing screenshot…</text>
+  <text id="screenshot.offscreen">Off-screen areas may show an earlier image. Move the entire window on-screen and capture it again.</text>
+  <text id="capture.windowRejected">Recording could not start. Windows Graphics Capture (WGC) could not open the selected window (0x{0:X8}, stage {1}). Select another window or manually select a rectangular region.</text>
+  <text id="screenshot.savedViaPrintWindow">Screenshot saved using PrintWindow after WGC initialization failed: </text>
+  <text id="screenshot.printFailed">Both Windows Graphics Capture (WGC) and PrintWindow failed to capture the selected window. Restore it and try again.</text>
   <text id="screenshot.saved">Screenshot saved: </text>
   <text id="screenshot.savedViaWindow">Screenshot saved (Windows window capture): </text>
   <text id="screenshot.wait">Wait for the screenshot to finish saving before closing.</text>
@@ -1207,6 +1212,7 @@ efficiency</text>
   <text id="targetKeys.gameWindow">Select game window (DirectX) shortcut</text>
   <text id="capture.game.method">DirectX game capture (experimental)</text>
   <text id="capture.game.noTargets">No window using DirectX was found.</text>
+  <text id="capture.game.searchFailed">Game window search incomplete. Reopen this menu to retry.</text>
   <text id="capture.game.searching">Searching for game windows…</text>
   <text id="capture.game.protection">DirectX hooking is currently unavailable for this application because hardware-enforced stack protection (CET) is enabled. No hook was installed. Use window or display capture instead.</text>
   <text id="capture.game.hookMissing">Could not load the DirectX hook DLL.</text>

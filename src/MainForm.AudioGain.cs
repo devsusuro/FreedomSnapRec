@@ -50,8 +50,8 @@ public sealed partial class MainForm
                 popup.Enabled=main.Enabled;popupReset.Enabled=main.Enabled;popupReset.Text=L.T("audio.gainResetPopup");
                 foreach(Device device in combo.Items)
                 {
-                    var item=new ToolStripMenuItem(device.ToString()){Checked=Equals(combo.SelectedItem,device),Enabled=!TargetBusy&&combo.Enabled};
-                    item.Click+=(s,e)=>{if(!TargetBusy&&combo.Enabled)combo.SelectedItem=device;};menu.Items.Add(item);
+                    var item=new ToolStripMenuItem(device.ToString()){Checked=Equals(combo.SelectedItem,device)};
+                    BindIdleMenuItem(item,()=>combo.SelectedItem=device,combo);menu.Items.Add(item);
                 }
                 recordHint.SetToolTip(popup,L.T("audio.gainHint"));
             };

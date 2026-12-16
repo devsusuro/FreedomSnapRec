@@ -4,6 +4,23 @@ using System.Text.Json;
 namespace FreedomSnapRec;
 internal static class DialogLayoutTests
 {
+    internal static void LoadTestWindows(MainForm form,ToolStripMenuItem parent,bool show=false)
+    {
+        var source=form.WindowMenuSource;
+        try
+        {
+            form.WindowMenuSource=()=>Enumerable.Range(1,3).Select(i=>new CaptureWindow(0,"Test "+i,"Demo",i,new Rectangle(0,0,320,180))).ToList();
+            if(show)parent.ShowDropDown();
+            else typeof(MainForm).GetMethod("PopulateWindows",F)!.Invoke(form,[parent,false,false]);
+            long limit=Environment.TickCount64+3000;
+            while(parent.DropDownItems.Cast<ToolStripItem>().Count(i=>i.Tag is CaptureWindow)!=3)
+            {
+                if(Environment.TickCount64>=limit)throw new Exception("Window rows missing");
+                Application.DoEvents();Thread.Sleep(5);
+            }
+        }
+        finally{form.WindowMenuSource=source;}
+    }
     const BindingFlags F=BindingFlags.Instance|BindingFlags.NonPublic;
     [DllImport("user32.dll")]static extern bool PostMessage(IntPtr window,int message,IntPtr w,IntPtr l);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindow(string cls,string title);
@@ -81,8 +98,8 @@ internal static class DialogLayoutTests
             foreach(int points in new[]{6,18,48})
             {
                 s.WindowMenuFontPoints=points;f.BuildTargetMenu();var menu=Field<ContextMenuStrip>(f,"targetMenu");
-                var parent=menu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag?.ToString()=="Window");typeof(MainForm).GetMethod("PopulateWindows",F)!.Invoke(f,[parent]);
-                menu.Show(f,new Point(20,20));parent.ShowDropDown();Pump(20);
+                var parent=menu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag?.ToString()=="Window");
+                menu.Show(f,new Point(20,20));LoadTestWindows(f,parent,true);Pump(20);
                 foreach(var child in parent.DropDownItems.OfType<ToolStripMenuItem>())if(child.Font.SizeInPoints!=points||child.Font.Bold||child.Height<TextRenderer.MeasureText(child.Text,child.Font).Height)throw new Exception("Window font/height");
                 if(menu.Items.OfType<ToolStripMenuItem>().Any(i=>i.Font.SizeInPoints!=11||!i.Font.Bold))throw new Exception("Main font changed");
                 var displays=menu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag?.ToString()=="Display");if(displays.DropDownItems.OfType<ToolStripMenuItem>().Any(i=>i.Font.SizeInPoints!=11||i.Font.Bold))throw new Exception("Display font changed");

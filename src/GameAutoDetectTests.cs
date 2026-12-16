@@ -16,6 +16,38 @@ internal static class GameAutoDetectTests
         Directory.CreateDirectory(root);L.Load("ko-KR");var results=new List<object>();
         void Check(string name,Action action){try{action();results.Add(new{name,passed=true});}catch(Exception e){results.Add(new{name,passed=false,error=e.ToString()});Environment.ExitCode=1;}File.WriteAllText(Path.Combine(root,"results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));}
         Settings Config()=>new(Path.Combine(root,Guid.NewGuid()+".ini")){ToolsFolder=Path.GetFullPath("outputs/FreedomSnapRec/tools"),OutputFolder=root,Codec="HEVC",DirectEncoder="NVIDIA",EncodingMode="Direct",H265Hdr=true,Container="mkv",SystemAudio=false,Microphone=false,Webcam=false,Cursor=false,Area=new(50,50,600,448)};
+        Check("Game menu shares pending work, retries failures, preserves order and caches successful empty results",()=>
+        {
+            using var subject=new MainForm(Config(),preview:true);
+            using var gate=new ManualResetEventSlim();
+            var samples=Enumerable.Range(1,3).Select(id=>new CaptureWindow(0,"Game "+id,"Demo",id,new(0,0,320,180))).ToList();
+            int calls=0;
+            subject.GameMenuWindowSource=()=>
+            {
+                int attempt=Interlocked.Increment(ref calls);
+                if(!gate.Wait(3000))throw new TimeoutException();
+                if(attempt==1)throw new IOException("test enumeration failure");
+                return attempt==4 ? [] : samples;
+            };
+            void Finish(Task task)
+            {
+                long until=Environment.TickCount64+4000;
+                while(!task.IsCompleted&&Environment.TickCount64<until)Pump();
+                Require(task.IsCompletedSuccessfully,"Game search did not finish");
+            }
+            var pending=subject.RefreshGameMenuCandidates();
+            bool shared=ReferenceEquals(pending,subject.RefreshGameMenuCandidates());
+            gate.Set();Finish(pending);
+            Require(shared&&calls==1&&Field<bool>(subject,"gameMenuIncomplete"),"Failed query was cached or duplicated");
+            subject.GameMenuCandidateSource=_=>throw new UnauthorizedAccessException("test");
+            Finish(subject.RefreshGameMenuCandidates());
+            Require(calls==2&&Field<bool>(subject,"gameMenuIncomplete")&&!Field<bool>(subject,"gameMenuCandidatesReady"),"All failed candidates counted as empty");
+            subject.GameMenuCandidateSource=window=>window.ProcessId==2?throw new TimeoutException():true;
+            Finish(subject.RefreshGameMenuCandidates());
+            Require(calls==3&&Field<CaptureWindow[]>(subject,"gameMenuCandidates").SequenceEqual(new[]{samples[0],samples[2]}),"Partial query lost valid candidates");
+            Finish(subject.RefreshGameMenuCandidates());Finish(subject.RefreshGameMenuCandidates());
+            Require(calls==4&&Field<bool>(subject,"gameMenuCandidatesReady")&&!Field<bool>(subject,"gameMenuIncomplete")&&Field<CaptureWindow[]>(subject,"gameMenuCandidates").Length==0,"Empty result not cached");
+        });
         Check("Automatic detection excludes shell, editors, browsers and chat apps",()=>{
             foreach(string name in new[]{"explorer","ChatGPT","NOTEPAD++","steamwebhelper","msedge","pwsh"})Require(!MainForm.AutomaticGameProcessAllowed(name),"Unexpected automatic probe: "+name);
             Require(MainForm.AutomaticGameProcessAllowed("Trials of Mana-Win64-Shipping")&&MainForm.AutomaticGameProcessAllowed("GameHdrDx11Sample.x64"),"Game excluded");
@@ -41,6 +73,39 @@ internal static class GameAutoDetectTests
         Check("Own windows are excluded without probing; manual selection disables auto",()=>{
             int probes=0;form.AutoGameProbeSource=_=>{probes++;return true;};form.ForegroundWindowSource=()=>form.Handle;form.SelectAutomaticGame();Require(!Wait(form.ObserveAutoGameWindow(true))&&probes==0,"Own window probed");
             var own=new CaptureWindow(form.Handle,form.Text,"test",Environment.ProcessId,form.Bounds);form.SelectWindow(own);Require(settings.CaptureTarget=="Window"&&!settings.GameWindowAutoDetect,"Manual switch");
+        });
+        Check("Invalid remembered owner cannot start the previously confirmed window",()=>{
+            form.SelectAutomaticGame();form.ForegroundWindowSource=()=>form.Handle;
+            settings.CaptureWindowHandle=form.Handle.ToInt64();settings.CaptureWindowProcessId=Environment.ProcessId;
+            var candidate=typeof(MainForm).GetField("autoGameCandidate",Flags)!;
+            candidate.SetValue(form,new CaptureWindow(form.Handle,"stale","test",Environment.ProcessId+1,form.Bounds));
+            Require(!Wait(form.ObserveAutoGameWindow(true)),"Invalid owner reused the previous target");
+            Require(settings.CaptureWindowHandle==form.Handle.ToInt64(),"Previous target was discarded");
+            form.SelectAutomaticGame();
+            Require(candidate.GetValue(form)==null,"Reselect retained stale metadata");
+        });
+        Check("Screenshot deferral keeps the first game request and rejects reselection",()=>{
+            form.SelectAutomaticGame();
+            form.ForegroundWindowSource=()=>form.Handle;
+            settings.CaptureWindowHandle=form.Handle.ToInt64();settings.CaptureWindowProcessId=Environment.ProcessId;
+            var flag=typeof(MainForm).GetField("capturingScreenshot",Flags)!;
+            int starts=0;
+            form.RecordingSessionFactory=_=>{starts++;throw new InvalidOperationException("Unexpected session");};
+            try
+            {
+                flag.SetValue(form,true);
+                var toggle=typeof(MainForm).GetMethod("ToggleRecordingCore",Flags)!;
+                toggle.Invoke(form,[false]);toggle.Invoke(form,[true]);
+                var pending=Field<object>(form,"recordingStartAfterScreenshot");
+                Require(pending.GetType().GetProperty("SkipDelay")!.GetValue(pending) is false,"Second request replaced the first");
+                Require(pending.GetType().GetProperty("Game")!.GetValue(pending)!=null,"Missing game identity");
+                form.SelectAutomaticGame();
+                flag.SetValue(form,false);
+                typeof(MainForm).GetMethod("StartAfterScreenshot",Flags)!.Invoke(form,null);
+                Require(starts==0&&Field<object?>(form,"recordingStartAfterScreenshot")==null&&
+                    Field<Label>(form,"status").Text==L.T("delay.cancelled"),"Stale start was not cancelled");
+            }
+            finally{flag.SetValue(form,false);form.RecordingSessionFactory=null;}
         });
         if(!native){form.Close();return;}
         form.AutoGameProbeSource=originalProbe;

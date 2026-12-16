@@ -4,6 +4,8 @@ namespace FreedomSnapRec;
 internal static class GameConnectionTiming
 {
  internal const int WorkMilliseconds=4500,CleanupMilliseconds=300;
+ // Installed only by the DirectX screenshot tests. Warmup can run outside a request.
+ internal static Action<string,string,int?>? PreparationTrace;
  static readonly AsyncLocal<long> deadline=new();
  internal static IDisposable Enter(){long previous=deadline.Value;if(previous==0)deadline.Value=Environment.TickCount64+WorkMilliseconds;return new Scope(previous);}
  internal static IDisposable ReserveTail(int milliseconds){long previous=deadline.Value;if(previous!=0)deadline.Value=previous-milliseconds;return new Scope(previous);}

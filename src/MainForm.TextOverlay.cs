@@ -21,8 +21,7 @@ public sealed partial class MainForm
             catch(Exception error){changingText=true;try{toggle.Checked=!toggle.Checked;}finally{changingText=false;}SetStatus(error.Message,showDialog:false,passive:true);}
             RefreshPendingSettings();RefreshTextPreview();
         };
-        var menu=new AppContextMenuStrip();var open=new ToolStripMenuItem(L.T("text.menu"));menu.Items.Add(open);toggle.ContextMenuStrip=menu;
-        open.Click+=(_,_)=>Try(()=>OpenAdvancedSettings(4));menu.Opening+=(_,_)=>{open.Text=L.T("text.menu");open.Enabled=!TargetBusy;};
+        var menu=new AppContextMenuStrip();AddToolbarSettings(menu,"text.menu",4);toggle.ContextMenuStrip=menu;
         textWindow.LayersShown=ArrangeOverlayPreviewOrder;
         textPreviewTimer.Tick+=(_,_)=>{RefreshTextPreview();RefreshFpsPreview();};if(!preview)Shown+=(_,_)=>textPreviewTimer.Start();
         Disposed+=(_,_)=>{textPreviewTimer.Dispose();textWindow.Dispose();menu.Dispose();};

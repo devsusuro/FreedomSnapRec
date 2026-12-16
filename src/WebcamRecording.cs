@@ -626,16 +626,16 @@ internal sealed class WebcamRecording:IWebcamRecording
                     RecordingTemporaryFiles.Cleanup([SourcePath,TimelinePath])+recoveryTimelineWarning);
             if(audioStopped is not null)await audioStopped.ConfigureAwait(false);
             using var tools=ToolPaths.Use(settings);
-            var args=new List<string>{"-hide_banner","-v","error","-nostdin","-n","-i",SourcePath};
+            var args=new List<string>{"-hide_banner","-nostdin","-n","-i",SourcePath};
             var tracks=audio?.Tracks??Array.Empty<RecordingAudioTrack>();
             bool includeAudio=audio?.HasRecordedInput==true&&tracks.Count>0;
-            if(includeAudio)RecordingAudioTrack.AddInputs(args,tracks,videoContainer:OutputContainer);
+            if(includeAudio)await RecordingAudioTrack.AddRecordingInputs(args,tracks,settings,OutputContainer);
             args.AddRange(["-map","0:v:0","-c:v","copy"]);
             if(!includeAudio)args.Add("-an");
             else if(tracks.Count==1&&tracks[0].CanCopy(OutputContainer))args.AddRange(["-map","1:a:0","-c:a","copy"]);
             else
             {
-                RecordingAudioTrack.MapPcm(args,tracks,first:1,output:audio!.OutputLayout,sampleRate:settings.SampleRate);
+                RecordingAudioTrack.MapRecordingPcm(args,tracks,1,settings,OutputContainer,audio!.OutputLayout);
                 args.AddRange(AudioEncodingOptions.Build(settings,audio.OutputLayout));
             }
             if(OutputContainer=="mp4")
@@ -651,7 +651,7 @@ internal sealed class WebcamRecording:IWebcamRecording
             }
             if(VfrVideoTiming.Supports(OutputContainer))VfrVideoTiming.Apply(args,OutputContainer,endTime);
             args.AddRange(["-f",Muxer(OutputContainer),staged.Path]);
-            var result=await FinalRecordingMux.Run(args);if(result.Code!=0)throw new IOException(result.Log);
+            await FinalRecordingMux.RunForSave(args);
             await FinalRecordingMux.RequireVideo(staged.Path);
             string path=staged.Commit();
             string cleanupWarning=RecordingTemporaryFiles.Cleanup([SourcePath,TimelinePath,..audio?.TemporaryPaths??Array.Empty<string>()]);

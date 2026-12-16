@@ -85,10 +85,10 @@ internal static class ScreenshotQueueTests
         });
         Check("Queue full refuses before reading a frame; accepted image is not replaced",()=>
         {
-            var settings=Config("full");settings.ScreenshotQueueMemoryMB=16;using var form=new MainForm(settings,preview:true);form.Show();int captured=0;form.ScreenshotFrameSource=r=>{captured++;return new byte[r.Area.Width*r.Area.Height*4];};
+            var settings=Config("full");var shots=new ScreenshotTestFiles(settings,directory);settings.ScreenshotQueueMemoryMB=16;using var form=new MainForm(settings,preview:true);form.Show();int captured=0;form.ScreenshotFrameSource=r=>{captured++;return new byte[r.Area.Width*r.Area.Height*4];};
             using(var lease=form.screenshotSaves.TryReserve(16L*1024*1024,16))
-            {Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);if(captured!=0||!Field<Label>(form,"status").Text.Contains("16MB"))throw new Exception("Full budget ignored");}
-            Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);if(captured!=1)throw new Exception("Capacity did not recover");form.Close();
+            {Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);if(captured!=0||!Field<Label>(form,"status").Text.Contains("16MB"))throw new Exception("Full budget ignored");shots.RequireUnchanged();}
+            Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);if(captured!=1)throw new Exception("Capacity did not recover");shots.RequireNext(settings.ScreenshotFormat);form.Close();
         });
         Check("INI default / valid and invalid values / persistence",()=>
         {

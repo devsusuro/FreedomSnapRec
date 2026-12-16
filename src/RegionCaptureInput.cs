@@ -3,12 +3,12 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 namespace FreedomSnapRec;
 
-internal readonly record struct RegionInputPacket(Keys Key,bool Down,MouseButtons Button,Point Position,long Time);
+internal readonly record struct RegionInputPacket(Keys Key,bool Down,MouseButtons Button,Point Position,long Time,long SampleStamp=0);
 
 // Capture keys/buttons belong to the selector, including their eventual release after it closes.
 internal sealed class RegionInputRouter
 {
-    readonly object gate=new();readonly HashSet<uint> keys=[];readonly HashSet<MouseButtons> buttons=[];
+    readonly object gate=new();readonly Dictionary<uint,Keys> keys=[];readonly HashSet<MouseButtons> buttons=[];
     readonly (uint Mod,uint Key)[] bindings;readonly Func<RegionInputPacket,bool> send;bool capturing=true,drained;
     internal Action? Drained;
     internal RegionInputRouter(Settings settings,Func<RegionInputPacket,bool> send)
@@ -19,17 +19,31 @@ internal sealed class RegionInputRouter
     {
         lock(gate)
         {
-            if(keys.Contains(key))
+            if(keys.TryGetValue(key,out var pressed))
             {
-                if(!down){keys.Remove(key);if(capturing)send(new((Keys)key,false,MouseButtons.None,default,time));CheckDrained();}
+                if(!down)
+                {
+                    keys.Remove(key);
+                    if(capturing&&pressed!=Keys.None)send(new(pressed,false,MouseButtons.None,default,time));
+                    CheckDrained();
+                }
                 return true;
             }
             if(!capturing||!down)return false;
-            bool special=key is 27 or 13 or 32 or 37 or 38 or 39 or 40 or 44;
-            if(!special&&!bindings.Any(b=>b.Key==key&&(b.Mod&15)==mods))return false;
+            bool special=key is 27 or 13 or 32 or 37 or 38 or 39 or 40;
+            if(!special&&!bindings.Any(b=>b.Key==key&&(b.Mod&15)==mods))
+            {
+                if(key!=(uint)Keys.PrintScreen)return false;
+                // Consume an unassigned chord through release without sending a bare PrintScreen.
+                keys.Add(key,Keys.None);
+                return true;
+            }
             Keys data=(Keys)key;if((mods&1)!=0)data|=Keys.Alt;if((mods&2)!=0)data|=Keys.Control;if((mods&4)!=0)data|=Keys.Shift;
-            if(!send(new(data,true,MouseButtons.None,default,time)))return false;
-            keys.Add(key);return true;
+            // Key actions and mouse clicks must use the same event-time coordinate system.
+            var stamp=System.Diagnostics.Stopwatch.GetTimestamp();
+            var position=key==(uint)Keys.Escape?default:Cursor.Position;
+            if(!send(new(data,true,MouseButtons.None,position,time,stamp)))return false;
+            keys.Add(key,data);return true;
         }
     }
     internal bool Mouse(MouseButtons button,bool down,Point point,long time)
@@ -43,7 +57,7 @@ internal sealed class RegionInputRouter
                 return true;
             }
             if(!capturing||!down)return false;
-            if(!send(new(Keys.None,true,button,point,time)))return false;
+            if(!send(new(Keys.None,true,button,point,time,System.Diagnostics.Stopwatch.GetTimestamp())))return false;
             buttons.Add(button);return true;
         }
     }
@@ -65,7 +79,8 @@ internal sealed class RegionCaptureInput
     [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
     [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]static extern IntPtr GetModuleHandle(string? name);
-    readonly Hook keyboardCallback,mouseCallback;readonly ConcurrentQueue<RegionInputPacket> packets=new();readonly RegionInputRouter router;
+    readonly Hook keyboardCallback,mouseCallback;readonly RegionInputRouter router;
+    internal readonly ConcurrentQueue<RegionInputPacket> Packets=new();
     readonly IntPtr window;uint threadId;
     internal RegionCaptureInput(IntPtr window,Settings settings)
     {
@@ -86,8 +101,7 @@ internal sealed class RegionCaptureInput
             finally{if(mouse!=IntPtr.Zero)UnhookWindowsHookEx(mouse);if(keyboard!=IntPtr.Zero)UnhookWindowsHookEx(keyboard);GC.KeepAlive(keyboardCallback);GC.KeepAlive(mouseCallback);}
         }){Name="Region capture input",IsBackground=true};worker.SetApartmentState(ApartmentState.STA);worker.Start();ready.Task.GetAwaiter().GetResult();
     }
-    bool Send(RegionInputPacket packet){packets.Enqueue(packet);return PostMessage(window,MessageId,IntPtr.Zero,IntPtr.Zero);}
-    internal bool TryRead(out RegionInputPacket packet)=>packets.TryDequeue(out packet);
+    bool Send(RegionInputPacket packet){Packets.Enqueue(packet);return PostMessage(window,MessageId,IntPtr.Zero,IntPtr.Zero);}
     internal void End()=>router.End();
     static uint Modifiers()=>((GetAsyncKeyState(0x11)&0x8000)!=0?2u:0)|((GetAsyncKeyState(0x12)&0x8000)!=0?1u:0)|((GetAsyncKeyState(0x10)&0x8000)!=0?4u:0)|((GetAsyncKeyState(0x5B)&0x8000)!=0||(GetAsyncKeyState(0x5C)&0x8000)!=0?8u:0);
     IntPtr OnKeyboard(int code,IntPtr message,IntPtr pointer)

@@ -34,9 +34,10 @@ public sealed partial class MainForm
         else if(copy.CaptureTarget=="Display")copy.Area=(Screen.AllScreens.FirstOrDefault(x=>x.DeviceName==copy.CaptureDisplay)??throw new InvalidOperationException()).Bounds;
         else if(copy.CaptureTarget=="Window")
         {
-            if(!WindowCapture.TryTargetBounds(new IntPtr(copy.CaptureWindowHandle),copy.CaptureWindowClientOnly,out var bounds))return null;
+            if(!WindowCapture.TrySelectedBounds(copy,out var bounds))return null;
             copy.Area=WindowCapture.RecordingBounds(bounds);
         }
+        else if(copy.CaptureTarget=="GameWindow"&&copy.CaptureWindowHandle!=0&&!WindowCapture.TrySelectedBounds(copy,out _))return null;
         if(copy.Area.Width<2||copy.Area.Height<2||copy.Area.Width%2!=0||copy.Area.Height%2!=0)return null;
         return copy;
     }

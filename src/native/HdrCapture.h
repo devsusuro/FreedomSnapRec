@@ -206,7 +206,7 @@ struct HdrCapture {
 };
 extern "C" __declspec(dllexport) int __cdecl rr_hdr_open(int x,int y,int w,int h,int method,int cursor,int allowSdr,HdrCapture** result){if(!result)return E_INVALIDARG;*result=nullptr;try{auto p=std::make_unique<HdrCapture>();p->init(x,y,w,h,method,cursor!=0,allowSdr!=0);*result=p.release();return S_OK;}catch(...){return to_hresult();}}
 extern "C" __declspec(dllexport) int __cdecl rr_hdr_open_window(HWND window,int w,int h,int clientOnly,int allowSdr,HdrCapture** result){
-    if(!window||!result)return E_INVALIDARG;
+    stage=0;if(!window||!result)return E_INVALIDARG;
     *result=nullptr;
     try{auto p=std::make_unique<HdrCapture>();p->init(0,0,w,h,0,false,allowSdr!=0,window,clientOnly!=0);*result=p.release();return S_OK;}catch(...){return to_hresult();}
 }

@@ -2,6 +2,35 @@
 using System.Text.Json;
 using System.Runtime.InteropServices;
 namespace FreedomSnapRec;
+
+internal sealed class ScreenshotTestFiles
+{
+    static void Require(bool ok,string why){if(!ok)throw new IOException(why);}
+    readonly HashSet<string> saved=new(StringComparer.OrdinalIgnoreCase);
+    readonly string folder;
+    public ScreenshotTestFiles(Settings settings,string root)
+    {
+        folder=Directory.CreateDirectory(Path.Combine(root,"ui-"+Guid.NewGuid().ToString("N"))).FullName;
+        settings.OutputFolder=folder;
+    }
+    string[] Files()=>Directory.GetFiles(folder).Where(path=>Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png").ToArray();
+    public void RequireUnchanged()=>Require(saved.SetEquals(Files()),"Unexpected change in saved screenshots");
+    public void RequireNext(string format)
+    {
+        var files=Files();
+        Require(files.Length==saved.Count+1&&saved.IsSubsetOf(files),$"Expected one new screenshot after {saved.Count}, found {files.Length} in total");
+        string path=files.Single(p=>!saved.Contains(p));
+        using var frame=new Bitmap(path);
+        bool jpeg=format=="JPG";
+        string extension=Path.GetExtension(path).ToLowerInvariant();
+        Require(jpeg?extension is ".jpg" or ".jpeg":extension==".png","Wrong screenshot extension");
+        var expected=jpeg?System.Drawing.Imaging.ImageFormat.Jpeg:System.Drawing.Imaging.ImageFormat.Png;
+        Require(frame.RawFormat.Guid==expected.Guid&&frame.Width>0&&frame.Height>0,"Invalid screenshot format or dimensions");
+        _=frame.GetPixel(frame.Width-1,frame.Height-1);
+        saved.Add(path);
+    }
+}
+
 internal static class ScreenshotTests
 {
     const BindingFlags Flags=BindingFlags.Instance|BindingFlags.NonPublic;
@@ -64,14 +93,15 @@ internal static class ScreenshotTests
         });
         Check("Window menu -> camera and hotkey retain selected HWND / switch windows / closed target cannot save monitor",()=>
         {
-            var s=Config("window-route");using var first=new Form{Text="First window",FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(Screen.PrimaryScreen!.Bounds.Left+50,Screen.PrimaryScreen.Bounds.Top+100,173,121)};using var second=new Form{Text="Second window",FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(Screen.PrimaryScreen.Bounds.Left+250,Screen.PrimaryScreen.Bounds.Top+100,191,133)};first.Show();second.Show();
+            var s=Config("window-route");var shots=new ScreenshotTestFiles(s,directory);using var first=new Form{Text="First window",FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(Screen.PrimaryScreen!.Bounds.Left+50,Screen.PrimaryScreen.Bounds.Top+100,173,121)};using var second=new Form{Text="Second window",FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(Screen.PrimaryScreen.Bounds.Left+250,Screen.PrimaryScreen.Bounds.Top+100,191,133)};first.Show();second.Show();
             using var form=new MainForm(s,preview:true);form.Show();Application.DoEvents();form.SelectDisplay(Screen.AllScreens.Last().DeviceName);
             IntPtr expected=IntPtr.Zero;int calls=0;
             form.ScreenshotFrameSource=r=>{if(r.Window!=expected||r.CaptureApi!="WindowsGraphicsCapture"||r.Area.Size==Screen.AllScreens.Last().Bounds.Size)throw new Exception("Monitor substituted");calls++;return Pixels(r.Area.Width,r.Area.Height);};
             void Select(Form target){target.Show();Application.DoEvents();if(!WindowCapture.TryBounds(target.Handle,out var bounds))throw new Exception("Fixture not capturable "+target.Text+" "+target.Visible+" "+target.Bounds);expected=target.Handle;form.SelectWindow(new CaptureWindow(target.Handle,target.Text,"fixture",Environment.ProcessId,bounds));}
-            Select(first);Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);Select(second);SendMessage(form.Handle,0x312,(IntPtr)4,IntPtr.Zero);Pump(form.ScreenshotTask!);
-            int before=Directory.GetFiles(s.OutputFolder,"*.png").Length;second.Close();Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);
-            if(calls!=2||Directory.GetFiles(s.OutputFolder,"*.png").Length!=before)throw new Exception("Closed window capture fallback");form.Close();first.Close();
+            Select(first);Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);shots.RequireNext(s.ScreenshotFormat);
+            Select(second);SendMessage(form.Handle,0x312,(IntPtr)4,IntPtr.Zero);Pump(form.ScreenshotTask!);
+            shots.RequireNext(s.ScreenshotFormat);second.Close();Field<CameraButton>(form,"screenshot").PerformClick();Pump(form.ScreenshotTask!);
+            shots.RequireUnchanged();if(calls!=2)throw new Exception("Closed window capture fallback");form.Close();first.Close();
         });
         Check("Korean and English screenshot help and WGC heading",()=>
         {

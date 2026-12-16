@@ -9,10 +9,39 @@ internal static class NoticeAndDxTests
     static void Set(object owner,string name,object value)=>owner.GetType().GetField(name,Flags)!.SetValue(owner,value);
     static void Require(bool ok,string why){if(!ok)throw new IOException(why);}
     static void Wait(Task task){long end=Environment.TickCount64+15000;while(!task.IsCompleted&&Environment.TickCount64<end){Application.DoEvents();Thread.Sleep(10);}Require(task.IsCompleted,"Task timeout");task.GetAwaiter().GetResult();}
+    static void CheckLogKey(Control control,Keys key)
+    {
+        // WinForms combines the simulated key with the test thread's modifier state.
+        long start=Environment.TickCount64;
+        var initial=Control.ModifierKeys;
+        while(Control.ModifierKeys!=Keys.None&&Environment.TickCount64-start<600)
+        {
+            Application.DoEvents();
+            if(control.IsDisposed||Control.ModifierKeys==Keys.None)break;
+            Thread.Sleep(10);
+        }
+        var modifiers=Control.ModifierKeys;
+        string Context()=>$"{key}, target={control.GetType().Name}, initial={initial}, modifiers={modifiers}, waitedMs={Environment.TickCount64-start}";
+        if(control.IsDisposed||!control.IsHandleCreated||modifiers!=Keys.None)
+            throw new IOException($"Log key precondition failed: {Context()}, disposed={control.IsDisposed}, created={control.IsHandleCreated}");
+        var message=Message.Create(control.Handle,0x100,(IntPtr)key,IntPtr.Zero);
+        if(!control.PreProcessMessage(ref message))
+            throw new IOException($"Key not handled: {Context()}, focused={control.Focused}");
+    }
     internal static void Run(string root)
     {
         Directory.CreateDirectory(root);L.Load("ko-KR");var results=new List<object>();
-        void Check(string name,Action action){try{action();results.Add(new{name,passed=true});}catch(Exception e){Environment.ExitCode=1;results.Add(new{name,passed=false,error=e.ToString()});}File.WriteAllText(Path.Combine(root,"results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));}
+        void Check(string name,Action action)
+        {
+            var startedUtc=DateTimeOffset.UtcNow;
+            try{action();results.Add(new{name,passed=true,startedUtc,endedUtc=DateTimeOffset.UtcNow});}
+            catch(Exception e)
+            {
+                Environment.ExitCode=1;
+                results.Add(new{name,passed=false,startedUtc,endedUtc=DateTimeOffset.UtcNow,error=e.ToString()});
+            }
+            File.WriteAllText(Path.Combine(root,"results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));
+        }
         Settings Config(string name){var s=new Settings(Path.Combine(root,name+".ini")){OutputFolder=root,ToolsFolder=Path.GetFullPath("outputs/FreedomSnapRec/tools"),CaptureTarget="Rectangle",Codec="H264",DirectEncoder="CPU",EncodingMode="Direct",SystemAudio=false,Microphone=false,Webcam=false,Cursor=false,ScreenshotCursor=false,Area=new(40,100,320,240),Mode="화면만"};foreach(string key in Settings.GlobalHotkeyFields)typeof(Settings).GetField(key)!.SetValue(s,"");return s;}
         Check("Current notification is modeless, replaces old message, preserves keys and clears on close",()=>{
             using var main=new MainForm(Config("log"),preview:true);main.Show();Application.DoEvents();int epoch=Field<int>(main,"keyEpoch");
@@ -37,7 +66,9 @@ internal static class NoticeAndDxTests
                 for(int i=0;i<3;i++)Call(main,"UpdateRecordingVisual");
                 if(tray)Call(main,"RestoreMainFromTray");else main.WindowState=FormWindowState.Normal;
                 Application.DoEvents();Call(main,"UpdateRecordingVisual");
-                Require(main.Bounds==before,$"Restore changed bounds from {before} to {main.Bounds}, custom={custom}, tray={tray}");
+                Require(main.Bounds==before,$"Restore changed bounds from {before} to {main.Bounds}, custom={custom}, tray={tray}, "+
+                    $"state={main.WindowState}, visible={main.Visible}, restore={main.RestoreBounds}, focused={main.ContainsFocus}, "+
+                    $"foreground={WindowCapture.GetForegroundWindow()==main.Handle}, modifiers={Control.ModifierKeys}");
                 Call(main,"ToggleRecording");main.Close();
             }
         });
@@ -50,9 +81,9 @@ internal static class NoticeAndDxTests
                 control.Focus();Application.DoEvents();
                 foreach(var key in new[]{Keys.Home,Keys.End})
                 {
-                    var msg=Message.Create(control.Handle,0x100,(IntPtr)key,IntPtr.Zero);
-                    Require(control.PreProcessMessage(ref msg),"Key not handled: "+key);
-                    Require(log.Log.SelectionStart==(key==Keys.Home?0:log.Log.TextLength),"Wrong log position: "+key);
+                    log.Log.Select(1,0);
+                    CheckLogKey(control,key);
+                    Require(log.Log.SelectionStart==(key==Keys.Home?0:log.Log.TextLength),$"Wrong log position: {key}, actual={log.Log.SelectionStart}, length={log.Log.TextLength}");
                 }
             }
             log.Close();main.Close();
@@ -79,14 +110,46 @@ internal static class NoticeAndDxTests
             var dragBefore=area.CaptureArea;typeof(Control).GetMethod("OnMouseDown",Flags)!.Invoke(area,[new MouseEventArgs(MouseButtons.Left,1,20,area.Height-10,0)]);Require(Field<bool>(area,"dragging"),"Drag initiation blocked");Set(area,"dragStart",Cursor.Position-new Size(7,3));typeof(Control).GetMethod("OnMouseMove",Flags)!.Invoke(area,[new MouseEventArgs(MouseButtons.Left,1,27,area.Height-7,0)]);Require(area.CaptureArea.Location==dragBefore.Location+new Size(7,3),"Drag movement blocked");typeof(Control).GetMethod("OnMouseUp",Flags)!.Invoke(area,[new MouseEventArgs(MouseButtons.Left,1,20,area.Height-10,0)]);Require(log.Visible,"Movement closed log");area.Hide();main.Close();
         });
         Check("DX Ctrl+Alt+D follows configured game even when foreground is invalid; observer pipeline dispatches",()=>{
-            var s=Config("dx");s.DirectXScreenshotKey="Ctrl+Alt+D";using var main=new MainForm(s,preview:true);main.Show();Application.DoEvents();s.CaptureTarget="GameWindow";s.GameWindowAutoDetect=false;s.CaptureWindowHandle=0x123456;s.CaptureWindowProcessId=555;
+            var s=Config("dx");var shots=new ScreenshotTestFiles(s,root);s.DirectXScreenshotKey="Ctrl+Alt+D";using var main=new MainForm(s,preview:true);main.Show();Application.DoEvents();s.CaptureTarget="GameWindow";s.GameWindowAutoDetect=false;s.CaptureWindowHandle=0x123456;s.CaptureWindowProcessId=555;
             main.ForegroundWindowSource=()=>new IntPtr(0x654321);int captures=0;long selected=0;
             main.DirectXFrameSource=(draft,reserve,token)=>{captures++;selected=draft.CaptureWindowHandle;Require(reserve(160*120*4),"Queue full");return new(new(0,0,160,120),new byte[160*120*4],false);};
-            int epoch=Field<int>(main,"keyEpoch");using var observer=new GlobalKeyObserver((id,e)=>Call(main,"HandleObservedKey",id,e));var key=Native.ParseKey(s.DirectXScreenshotKey);observer.Configure([new(key.Mod,key.Key,30)],epoch);
-            Require(observer.Process(key.Key,true,3),"Chord not matched");Require(main.ScreenshotTask is not null,"DX key not dispatched");Wait(main.ScreenshotTask!);Require(captures==1&&selected==s.CaptureWindowHandle,"Wrong foreground target");
-            observer.Process(key.Key,true,3);Require(captures==1,"Repeat re-triggered");observer.Process(key.Key,false,3);
-            var log=main.ShowNotification("Error","still usable");observer.Process(key.Key,true,3);Wait(main.ScreenshotTask!);observer.Process(key.Key,false,3);Require(captures==2&&log.Visible,"Log blocked DX key");
-            main.DirectXFrameSource=(_,_,_)=>throw new IOException("DX failure fixture");observer.Process(key.Key,true,3);Wait(main.ScreenshotTask!);observer.Process(key.Key,false,3);
+            var observer=main.UseSimulatedKeyObserver();
+            var key=Native.ParseKey(s.DirectXScreenshotKey);
+            observer.Configure([new(key.Mod,key.Key,30)],Field<int>(main,"keyEpoch"));
+            void Press(int attempt,bool repeat=false)
+            {
+                var previous=main.ScreenshotTask;
+                Require(observer.Process(key.Key,true,3),$"DX press {attempt} not matched");
+                try
+                {
+                    // Pump the same posted message used by the desktop observer.
+                    Application.DoEvents();
+                    var task=main.ScreenshotTask;
+                    Require(task!=null&&task!=previous,$"DX press {attempt} did not start a new task");
+                    Wait(task!);
+                    if(repeat)
+                    {
+                        Require(observer.Process(key.Key,true,3),"DX repeat not consumed");
+                        Application.DoEvents();
+                        Require(main.ScreenshotTask==task,"DX repeat started another task");
+                    }
+                }
+                finally{Require(observer.Process(key.Key,false,3),$"DX release {attempt} not consumed");}
+            }
+            Press(1,repeat:true);
+            shots.RequireNext(s.ScreenshotFormat);
+            Require(captures==1,$"DX calls after first press and repeat: {captures}");
+            Require(selected==s.CaptureWindowHandle,"Wrong foreground target");
+            var log=main.ShowNotification("Error","still usable");
+            Require(log.Visible,"DX notification did not open");
+            Press(2);
+            shots.RequireNext(s.ScreenshotFormat);
+            Require(captures==2,$"DX calls after second press: {captures}");
+            Require(selected==s.CaptureWindowHandle,"DX target changed with notification open");
+            Require(log.Visible,$"DX notification closed: disposed={log.IsDisposed}, mainVisible={main.Visible}, state={main.WindowState}, foreground={WindowCapture.GetForegroundWindow()==main.Handle}");
+            main.DirectXFrameSource=(_,_,_)=>throw new IOException("DX failure fixture");
+            Press(3);
+            shots.RequireUnchanged();
             // Preview suppresses automatic windows; explicitly exercise the same append path.
             Call(main,"ShowHotkeyNotice","Error","DX failure fixture");Require(log.Details.Text=="DX failure fixture"&&Field<MemoryMessageLog>(main,"messageHistory").Text.Contains("still usable"),"Notification/history separation failed");main.Close();
         });

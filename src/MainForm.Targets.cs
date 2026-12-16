@@ -75,6 +75,13 @@ public sealed partial class MainForm
     }
     internal void BuildTargetMenu()
     {
+        windowMenuRevision++;
+        targetMenu.SuspendLayout();
+        try{BuildTargetMenuCore();}
+        finally{targetMenu.ResumeLayout(true);}
+    }
+    void BuildTargetMenuCore()
+    {
         foreach(ToolStripItem item in targetMenu.Items.Cast<ToolStripItem>().ToArray())item.Dispose();targetMenu.Items.Clear();
         ToolStripMenuItem Item(string key,string kind,Action? action=null)
         {
@@ -103,7 +110,7 @@ public sealed partial class MainForm
             if(game)((TargetMenuItem)windows).ParentMouseSelection=()=>{targetMenu.Close(ToolStripDropDownCloseReason.ItemClicked);Try(SelectAutomaticGame);};
             windows.DropDownItems.Add(new ToolStripMenuItem(L.T("target.noWindows")){Font=WindowListFont,Enabled=false});
             windows.DropDownOpening+=(_,_)=>PopulateWindows(windows,clientOnly,game);
-            windows.DropDownClosed+=(_,_)=>windowHighlight.Clear();
+            windows.DropDownClosed+=(_,_)=>{if(!game)windowMenuRevision++;windowHighlight.Clear();};
             windows.DropDown.KeyUp+=(_,_)=>{
                 if(windows.DropDownItems.Cast<ToolStripItem>().FirstOrDefault(i=>i.Selected)?.Tag is CaptureWindow window)
                     PreviewWindow(window,clientOnly);
@@ -118,9 +125,45 @@ public sealed partial class MainForm
         EnlargeTargetItems(targetMenu.Items);
     }
     string DisplayName(Screen screen)=>L.T("display.full",Array.FindIndex(Screen.AllScreens,s=>s.DeviceName==screen.DeviceName)+1,screen.Bounds.Width,screen.Bounds.Height)+(screen.Primary?L.T("ui.073"):"");
+    internal Func<List<CaptureWindow>> WindowMenuSource=()=>WindowCapture.Enumerate();
+    int windowMenuRevision;
+    Task<List<CaptureWindow>>? pendingWindowList;
     void PopulateWindows(ToolStripMenuItem parent,bool clientOnly,bool game=false)
     {
-        if(game)_ = RefreshGameMenuCandidates();
+        if(!game){LoadWindowMenu(parent,clientOnly);return;}
+        _ = RefreshGameMenuCandidates();
+        SetWindowItems(parent,clientOnly,true,gameMenuCandidates);
+    }
+    async void LoadWindowMenu(ToolStripMenuItem parent,bool clientOnly)
+    {
+        int revision=++windowMenuRevision;
+        bool Current()=>revision==windowMenuRevision&&!closingMain&&!Disposing&&!IsDisposed&&!parent.IsDisposed;
+        if(pendingWindowList is not {IsCompleted:false})
+            pendingWindowList=Task.Run(WindowMenuSource);
+        var query=pendingWindowList;
+        try
+        {
+            if(!query.IsCompleted)SetWindowItems(parent,clientOnly,false,null);
+            var windows=await query;
+            if(Current())SetWindowItems(parent,clientOnly,false,windows);
+        }
+        catch(Exception error)
+        {
+            if(!Current())return;
+            SetWindowItems(parent,clientOnly,false,Array.Empty<CaptureWindow>());
+            SetStatus(error.Message,showDialog:false,passive:true);
+        }
+        finally{if(ReferenceEquals(query,pendingWindowList))pendingWindowList=null;}
+    }
+    void SetWindowItems(ToolStripMenuItem parent,bool clientOnly,bool game,IEnumerable<CaptureWindow>? windows)
+    {
+        var menu=parent.DropDown;
+        menu.SuspendLayout();
+        try{PopulateWindowItems(parent,clientOnly,game,windows);}
+        finally{menu.ResumeLayout(true);}
+    }
+    void PopulateWindowItems(ToolStripMenuItem parent,bool clientOnly,bool game,IEnumerable<CaptureWindow>? windows)
+    {
         foreach(ToolStripItem item in parent.DropDownItems.Cast<ToolStripItem>().ToArray())item.Dispose();parent.DropDownItems.Clear();
         if(game)
         {
@@ -128,51 +171,64 @@ public sealed partial class MainForm
             automatic.Click+=(_,_)=>Try(SelectAutomaticGame);parent.DropDownItems.Add(automatic);parent.DropDownItems.Add(new ToolStripSeparator());
         }
         int windowCount=0;
-        IEnumerable<CaptureWindow> windows=game?gameMenuCandidates:WindowCapture.Enumerate();
+        if(windows is null)
+        {
+            parent.DropDownItems.Add(new ToolStripMenuItem("…"){Font=WindowListFont,Enabled=false});
+            return;
+        }
         foreach(var window in windows)
         {
             string title=game?$"{window.Title} ({window.Process}, PID {window.ProcessId})":window.Title;
-            var item=new ToolStripMenuItem(title,TargetImage(clientOnly?"WindowClient":"Window")){Font=WindowListFont,Tag=window,ToolTipText=window.Process+" · "+window.Title};
+            var item=new ToolStripMenuItem(title.Replace("&","&&"),TargetImage(clientOnly?"WindowClient":"Window")){Font=WindowListFont,Tag=window,ToolTipText=window.Process+" · "+window.Title};
             item.MouseEnter+=(s,e)=>PreviewWindow(window,clientOnly);
             item.Checked=game&&settings.CaptureTarget=="GameWindow"&&!settings.GameWindowAutoDetect&&settings.CaptureWindowHandle==window.Handle.ToInt64();
             item.Click+=(s,e)=>Try(()=>SelectWindowMode(window,clientOnly,game));parent.DropDownItems.Add(item);windowCount++;
         }
-        if(windowCount==0)parent.DropDownItems.Add(new ToolStripMenuItem(L.T(game?(gameMenuCandidatesReady?"capture.game.noTargets":"capture.game.searching"):"target.noWindows")){Font=WindowListFont,Enabled=false});
+        if(game&&gameMenuIncomplete)
+            AddGameSearchNotice(parent);
+        else if(windowCount==0)parent.DropDownItems.Add(new ToolStripMenuItem(L.T(game?(gameMenuCandidatesReady?"capture.game.noTargets":"capture.game.searching"):"target.noWindows")){Font=WindowListFont,Enabled=false});
         // Keep window entries at normal height; only target and display items are doubled.
+    }
+    void AddGameSearchNotice(ToolStripMenuItem parent)
+    {
+        const string key="capture.game.searchFailed";
+        if(!parent.DropDownItems.ContainsKey(key))
+            parent.DropDownItems.Add(new ToolStripMenuItem(L.T(key)){Name=key,Font=WindowListFont,Enabled=false});
     }
     internal void PreviewWindow(CaptureWindow window,bool clientOnly=false)
     {
-        if(WindowCapture.TryTargetBounds(window.Handle,clientOnly,out var bounds))windowHighlight.ShowBounds(bounds);else windowHighlight.Clear();
+        if(WindowCapture.OwnedBy(window.Handle,window.ProcessId)&&WindowCapture.TryTargetBounds(window.Handle,clientOnly,out var bounds))windowHighlight.ShowBounds(bounds);else windowHighlight.Clear();
     }
     internal void SelectWindow(CaptureWindow window)=>SelectWindowMode(window,false);
     void SelectWindowMode(CaptureWindow window,bool clientOnly,bool game=false)
     {
         if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
-        if(!WindowCapture.TryTargetBounds(window.Handle,clientOnly,out var selectedBounds)||selectedBounds.Width<16||selectedBounds.Height<16)
+        if(!WindowCapture.TryTargetBounds(window.Handle,clientOnly,out var selectedBounds)||selectedBounds.Width<16||selectedBounds.Height<16||
+            !WindowCapture.OwnedBy(window.Handle,window.ProcessId))
             throw new InvalidOperationException(L.T("target.windowUnavailable"));
-        RememberRectangle();
-        settings.RecordingTargetPolicy="";settings.GameWindowAutoDetect=false;autoGameRevision++;
+        BeginTargetSelection();
+        settings.RecordingTargetPolicy="";settings.GameWindowAutoDetect=false;
         settings.CaptureWindowClientOnly=clientOnly;
         settings.CaptureWindowHandle=window.Handle.ToInt64();settings.CaptureWindowProcessId=window.ProcessId;
         settings.CaptureWindowTitle=window.Title;settings.CaptureWindowProcess=window.Process;
-        var bounds=WindowCapture.Prepare(settings);settings.CaptureTarget=game?"GameWindow":"Window";settings.CaptureDisplay="";settings.Area=bounds;
-        windowHighlight.Clear();ApplyDisplayChoice();UpdateTargetControls();
+        settings.CaptureTarget=game?"GameWindow":"Window";settings.CaptureDisplay="";
+        windowHighlight.Clear();ApplyResolvedDisplayChoice(WindowCapture.RecordingBounds(selectedBounds));
     }
     internal void SelectDisplay(string id)
     {
         if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
         if(!Screen.AllScreens.Any(s=>s.DeviceName==id))throw new InvalidOperationException(L.T("ui.079"));
-        RememberRectangle();
+        BeginTargetSelection();
         settings.RecordingTargetPolicy="";settings.CaptureTarget="Display";settings.CaptureDisplay=id;ApplyDisplayChoice();UpdateTargetControls();
     }
     internal void SelectWebcamOnly()
     {
-        if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));RememberRectangle();settings.RecordingTargetPolicy="";settings.CaptureTarget="Webcam";settings.CaptureDisplay="";((CheckBox)inputs["Webcam"]).Checked=true;area.Hide();UpdateTargetControls();
+        if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));BeginTargetSelection();settings.RecordingTargetPolicy="";settings.CaptureTarget="Webcam";settings.CaptureDisplay="";((CheckBox)inputs["Webcam"]).Checked=true;area.Hide();UpdateTargetControls();
     }
     internal void SelectAudioOnly(string? codec=null)
     {
         if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
-        RememberRectangle();
+        BeginTargetSelection();
         settings.RecordingTargetPolicy="";settings.CaptureTarget="Audio";settings.CaptureDisplay="";
         settings.AudioCodec=AudioEncodingOptions.Codecs.Contains(codec??"")?codec!:AudioEncodingOptions.Codecs.Contains(settings.AudioCodec)?settings.AudioCodec:"AAC";
         bool autoAudio=!B("SystemAudio")&&!B("Microphone");
@@ -251,24 +307,35 @@ public sealed partial class MainForm
         }
     }
 
-    void ApplyDisplayChoice()
+    void ApplyDisplayChoice()=>ApplyResolvedDisplayChoice(null);
+    void ApplyResolvedDisplayChoice(Rectangle? verifiedBounds)
     {
         if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
         if(settings.CaptureTarget is "Audio" or "Webcam"){area.Hide();UpdateTargetControls();return;}
         if(settings.RecordingTargetPolicy.Length==0&&settings.CaptureTarget=="Display")settings.Area=(Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==settings.CaptureDisplay)??throw new InvalidOperationException(L.T("ui.079"))).Bounds;
-        if(settings.RecordingTargetPolicy.Length==0&&settings.CaptureTarget is "Window" or "GameWindow" && !(settings.CaptureTarget=="GameWindow"&&settings.GameWindowAutoDetect))settings.Area=WindowCapture.Prepare(settings);
+        if(settings.RecordingTargetPolicy.Length==0&&settings.CaptureTarget is "Window" or "GameWindow" && !(settings.CaptureTarget=="GameWindow"&&settings.GameWindowAutoDetect))settings.Area=verifiedBounds??WindowCapture.Prepare(settings);
         area.FixedArea=settings.CaptureTarget is "Display" or "Window" or "GameWindow";area.FixedAreaLabel=settings.CaptureTarget=="Window"?L.T("target.window"):null;
         if(settings.CaptureTarget=="Rectangle")area.SetArea(settings.Area);else area.Hide();
         UpdateTargetControls();
     }
-    void RememberRectangle()
+    // Explicit selection invalidates outstanding starts, even for A -> C -> A.
+    // Refreshing a tracked window or resolving a dynamic policy is not a selection.
+    int recordingTargetRevision;
+    void InvalidateTargetRequests()
     {
+        recordingTargetRevision++;
+        AutoGameLastError=null;
+        ForgetGameCandidate();
+    }
+    void BeginTargetSelection()
+    {
+        InvalidateTargetRequests();
         if(settings.RecordingTargetPolicy.Length==0&&settings.CaptureTarget=="Rectangle")settings.RectangleArea=area.CaptureArea;
     }
     void UseCustomArea()
     {
         if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
-        RememberRectangle();
+        BeginTargetSelection();
         settings.Area=settings.RectangleArea??area.CaptureArea;
         settings.RecordingTargetPolicy="";settings.CaptureTarget="Rectangle";settings.CaptureDisplay="";area.FixedArea=false;area.FixedAreaLabel=null;settings.AreaHidden=false;
         area.SetArea(settings.Area);UpdateTargetControls();
@@ -276,7 +343,7 @@ public sealed partial class MainForm
     void RefreshWindowArea()
     {
         if(settings.CaptureTarget is not ("Window" or "GameWindow")||settings.CaptureWindowHandle==0)return;
-        if(!WindowCapture.TryTargetBounds(new IntPtr(settings.CaptureWindowHandle),settings.CaptureWindowClientOnly,out var bounds)){area.Hide();return;}
+        if(!WindowCapture.TrySelectedBounds(settings,out var bounds)){area.Hide();return;}
         if(!TargetBusy)
         {
             bounds=WindowCapture.RecordingBounds(bounds);

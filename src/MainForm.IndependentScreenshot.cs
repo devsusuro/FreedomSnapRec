@@ -17,6 +17,7 @@ public sealed partial class MainForm
     async Task CaptureIndependentScreenshotAsync(bool clientOnly,bool wholeWindow,bool cropBackground)
     {
         Task<string>? saving=null;ScreenshotSaveQueue.Lease? lease=null;
+        WindowShotCoverage? coverage=null;
         RegionStartupProbe?.Invoke("request-start");capturingScreenshot=true;RefreshScreenshotButton();
         try
         {
@@ -25,6 +26,7 @@ public sealed partial class MainForm
             var kind=clientOnly?wholeWindow?CaptureNameKind.ActiveWindowFrame:CaptureNameKind.ActiveWindowClient:cropBackground?CaptureNameKind.RegionCrop:CaptureNameKind.Region;
             request=CaptureFileNames.Apply(request,settings,kind);
             FrozenDesktop? frozen=null;
+            var frameSource=FrozenFrameSource;
             using var frozenOwner=new FrozenOwner();
             CaptureWindow? window=null;Rectangle selected=Rectangle.Empty;
             if(clientOnly)
@@ -35,7 +37,7 @@ public sealed partial class MainForm
             }
             else
             {
-                var frameSource=FrozenFrameSource;RegionStartupProbe?.Invoke("before-desktop-capture");
+                RegionStartupProbe?.Invoke("before-desktop-capture");
                 bool cursorOnTop=request.Cursor&&settings.IncludeAreaWindowInScreenshots;
                 using var pointer=cursorOnTop?ScreenshotCursorSnapshot.Capture():null;
                 var desktopPixels=await Task.Run(()=>frameSource is null?ScreenshotService.SnapshotDesktop(bounds,request.Cursor&&!cursorOnTop):frameSource(bounds));
@@ -54,21 +56,31 @@ public sealed partial class MainForm
                 // Resolve the foreground HWND before awaiting; whole-window capture keeps standard borders.
                 var client=whole;if(!wholeWindow&&!WindowCapture.TryClientBounds(target.Handle,out client))throw new InvalidOperationException(L.T("target.windowUnavailable"));
                 if(!whole.Contains(client))throw new InvalidOperationException(L.T("target.windowUnavailable"));
-                request=request with{Area=whole,Window=target.Handle,WindowProcessId=target.ProcessId,CaptureApi="WindowsGraphicsCapture"};
-                var saveRequest=ScreenshotService.SnapshotWindowPadding(request with{Area=client,TrimActiveWindowPadding=true});
+                var crop=ScreenshotService.RelativeClient(whole,client);
+                coverage=new WindowShotCoverage();
+                request=request with{Area=whole,Coverage=coverage,Window=target.Handle,WindowProcessId=target.ProcessId,
+                    CaptureApi="WindowsGraphicsCapture",ClientCrop=wholeWindow?null:crop};
+                var saveRequest=ScreenshotService.SnapshotWindowPadding(request with{Area=client,TrimActiveWindowPadding=true,ClientCrop=null});
+                bool useFull=client==whole;
                 long fullBytes=checked((long)whole.Width*whole.Height*4);
-                long captureBytes=wholeWindow?fullBytes:checked(fullBytes+(long)client.Width*client.Height*4);
+                long captureBytes=useFull?fullBytes:checked(fullBytes+(long)client.Width*client.Height*4);
                 lease=ReserveScreenshot(Math.Max(captureBytes,ScreenshotSaveQueue.SaveBufferBytes(saveRequest)));if(lease is null)return;
                 var full=await screenshotCapture.ReadAsync(request);
-                pixels=wholeWindow?full:ScreenshotService.Crop(full,whole.Size,new Rectangle(client.X-whole.X,client.Y-whole.Y,client.Width,client.Height));
+                pixels=useFull?full:ScreenshotService.Crop(full,whole.Size,crop);
                 request=saveRequest;
             }
-            else{request=request with{Area=selected,AutoCropColorTolerance=settings.AutoCropColorTolerance,AutoCropMinimumPercent=settings.AutoCropMinimumPercent,AutoCropBackground=cropBackground};lease=ReserveScreenshot(ScreenshotSaveQueue.SaveBufferBytes(request));if(lease is null)return;pixels=frozen!.Crop(selected);}
+            else
+            {
+                request=request with{Area=selected,AutoCropColorTolerance=settings.AutoCropColorTolerance,AutoCropMinimumPercent=settings.AutoCropMinimumPercent,AutoCropBackground=cropBackground};
+                lease=ReserveScreenshot(ScreenshotSaveQueue.SaveBufferBytes(request));if(lease is null)return;
+                // SnapshotDesktop allocates a private array. A supplied frame may be reused by its owner.
+                pixels=frozen!.PixelsForSave(selected,ownsPixels:frameSource is null);
+            }
             frozenOwner.Dispose();frozen=null;
             saving=QueueScreenshotSave(lease!,request,pixels,kind);lease=null;
         }
         catch(Exception e){area.EndScreenshotFlash();SetStatus(e.Message,L.T("ui.105"),true);}
         finally{lease?.Dispose();activePicker=null;FinishScreenshotAcquisition();}
-        if(saving is not null)await CompleteScreenshotSave(saving);
+        if(saving is not null)await CompleteScreenshotSave(saving,coverage:coverage);
     }
 }
