@@ -5,15 +5,15 @@ internal static class ThemeControlStyling
     sealed class Palette {internal AppTheme Theme=AppTheme.Default;}
     static readonly ConditionalWeakTable<Control,Palette> roots=new();
     static readonly ConditionalWeakTable<Control,State> states=new();
-    sealed class CaptureState {internal bool Screenshot,Recording;}
+    sealed class CaptureState {internal bool Screenshot,Recording,NoRecording;}
     static readonly ConditionalWeakTable<ButtonBase,CaptureState> captures=new();
     internal static void RegisterCaptureButton(ButtonBase button,bool screenshot)
     {
         captures.GetOrCreateValue(button).Screenshot=screenshot;Apply(button);
     }
-    internal static void SetRecordingButtonState(ButtonBase button,bool recording)
+    internal static void SetRecordingButtonState(ButtonBase button,bool recording,bool noRecording=false)
     {
-        var state=captures.GetOrCreateValue(button);state.Recording=recording;Apply(button);button.Invalidate();
+        var state=captures.GetOrCreateValue(button);state.Recording=recording;state.NoRecording=noRecording;Apply(button);button.Invalidate();
     }
     static bool IsCaptureButton(Control button)=>button is ButtonBase b&&captures.TryGetValue(b,out _);
     internal static Color CaptureBackground(CaptureButtonColors colors,bool screenshot,bool recording,bool enabled)=>screenshot
@@ -42,7 +42,7 @@ internal static class ThemeControlStyling
         ?!button.Enabled?SystemColors.GrayText:button is SourceToggle toggle?toggle.Checked?Color.FromArgb(25,75,120):Color.DimGray:button is SettingsButton?Color.FromArgb(65,65,65):button.ForeColor
         :!button.Enabled?Theme(button).TopButtons.DisabledText:button is CheckBox{Checked:true}?Theme(button).TopButtons.OnText:Theme(button).TopButtons.OffText;
     internal static Color ToolbarBackground(ButtonBase button)=>captures.TryGetValue(button,out var capture)
-        ?CaptureBackground(Theme(button).CaptureButtons,capture.Screenshot,capture.Recording,button.Enabled)
+        ?CaptureBackground(Theme(button).CaptureButtons,capture.Screenshot,capture.Recording,button.Enabled||capture.NoRecording)
         :!button.Enabled?Theme(button).TopButtons.DisabledBackground:button is CheckBox{Checked:true}?Theme(button).TopButtons.OnBackground:Theme(button).TopButtons.OffBackground;
     internal static void Apply(Control? control)
     {
@@ -78,7 +78,15 @@ internal static class ThemeControlStyling
             originalBack=control.BackColor;originalText=control.ForeColor;originalVisual=control is ButtonBase button&&button.UseVisualStyleBackColor;
             control.EnabledChanged+=(_,_)=>{Apply(control);control.Invalidate();};
             control.ParentChanged+=(_,_)=>{Apply(control);control.Invalidate();};
-            if(control is ButtonBase top&&AppButtonDrawing.IsMainToolbar(top))top.Paint+=(_,e)=>{if(!top.Enabled&&(IsCaptureButton(top)||!Theme(top).TopButtons.UseOriginal))AppButtonDrawing.PaintNativeDisabledContent(top,e.Graphics,ToolbarBackground(top),ToolbarInk(top));};
+            if(control is ButtonBase top&&AppButtonDrawing.IsMainToolbar(top))top.Paint+=(_,e)=>
+            {
+                if(top.Enabled||(!IsCaptureButton(top)&&Theme(top).TopButtons.UseOriginal))return;
+                AppButtonDrawing.PaintNativeDisabledContent(top,e.Graphics,ToolbarBackground(top),ToolbarInk(top));
+                if(!captures.TryGetValue(top,out var state)||!state.NoRecording)return;
+                using var slash=new Pen(Color.Yellow,Math.Max(2,top.ClientSize.Height/16f));
+                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                e.Graphics.DrawLine(slash,3,top.ClientSize.Height-4,top.ClientSize.Width-4,3);
+            };
             if(control is CheckBox check)check.CheckedChanged+=(_,_)=>{Apply(check);check.Invalidate();};
             if(control is TabControl tabs)
             {

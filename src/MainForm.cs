@@ -235,7 +235,7 @@ public sealed partial class MainForm : Form
     void ApplyLanguageText()
     {
         changingLanguage=true;
-        Text=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.0.2");
+        Text=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.0.3");
         SuspendLayout();panel.SuspendLayout();
         foreach(var (control,keys) in localizedControls){if(keys.Text is not null)control.Text=L.T(keys.Text);if(keys.Accessible is not null)control.AccessibleName=L.T(keys.Accessible);}
         foreach(var combo in inputs.Values.OfType<ComboBox>().Where(c=>c is not QualityPicker))
@@ -279,7 +279,7 @@ public sealed partial class MainForm : Form
         if(!inputs.ContainsKey("Hardware"))return;
         RefreshDirectEncoderChoices();
         bool idle=session?.Active!=true&&session?.Finalizing!=true;
-        bool video=settings.CaptureTarget is not ("Audio" or "Webcam");
+        bool video=settings.CaptureTarget is not ("NoRecording" or "Audio" or "Webcam");
         if(idle&&video)NormalizeContainer();
         bool lossless=video&&LosslessOptions.IsLossless(S("Codec")),vp9=video&&S("Codec")=="VP9";
         if(idle&&lossless)
@@ -308,12 +308,13 @@ public sealed partial class MainForm : Form
         if(inputs.ContainsKey("QpMode"))RefreshQpModeDisplay(idle);
         NormalizeCpuHevcKeyframes();
         NormalizeAudioChoices();RefreshContainerButtons();RefreshQualityControls();RefreshAdvancedEncodingButton();RefreshAviFixedFps();RefreshMoovAvailability();
+        if(ffv1DiscoveryDeferred&&video)StartFfv1GpuDiscovery();
         QueueAdvancedOptionWarmup();
         if(activeEncoderSettings is {IsDisposed:false} dialog)dialog.UpdateRecordingNameExtension(CurrentRecordingNameExtension());
         var ffv1Hdr=video&&S("Codec")=="FFV1"?SelectedEncoderSettings():null;
         var h264Hdr=video&&settings.H264Hdr&&S("Codec")=="H264"?SelectedEncoderSettings():null;
         if(h264Hdr is not null&&inputs.ContainsKey("QpMode"))h264Hdr.QpMode=S("QpMode");
-        encoderSummary.Text=h264Hdr is not null&&HdrH264Options.Enabled(h264Hdr)?L.T("hdr.experimental")+" · "+HdrH264Options.ProfileName(h264Hdr)+" / "+HdrH264Options.ChromaName(h264Hdr)+" / 10-bit":ffv1Hdr is not null&&HdrFfv1Options.Enabled(ffv1Hdr)?L.T("hdr.label")+" · FFV1 / "+HdrFfv1Options.FormatLabel(ffv1Hdr):video&&settings.Av1Hdr&&S("Codec")=="AV1"&&direct.Checked&&encoder.Id is "CPU" or "AMD" or "NVIDIA"?L.T("hdr.experimental")+" · AV1 Main / 4:2:0 / 10-bit":video&&settings.Vp9Hdr&&S("Codec")=="VP9"?L.T("hdr.experimental")+" · VP9 Profile 2 / 4:2:0 / 10-bit":video&&HevcHdrActive(encoder.Id)?HevcHdrSummary(encoder.Id):settings.CaptureTarget=="Webcam"?L.T("webcam.onlyEncoding",S("Container")=="webm"?"VP9":"H.264",S("Container")=="webm"?"WebM":S("Container").ToUpperInvariant()):!video?L.T("ui.066"):lossless?L.T(ffv1Gpu?"ffv1.gpuSummary":"lossless.summary"):automatic.Checked?L.T("ui.067"):S("Codec")=="MPEG4"&&encoder.Id!="CPU"?L.T("ui.068"):L.T("encoder.summary",S("Codec"),encoder.ToString());
+        encoderSummary.Text=NoRecording?L.T(settings.Language=="ko-KR"?"target.noRecordingNotice":"target.noRecording"):h264Hdr is not null&&HdrH264Options.Enabled(h264Hdr)?L.T("hdr.experimental")+" · "+HdrH264Options.ProfileName(h264Hdr)+" / "+HdrH264Options.ChromaName(h264Hdr)+" / 10-bit":ffv1Hdr is not null&&HdrFfv1Options.Enabled(ffv1Hdr)?L.T("hdr.label")+" · FFV1 / "+HdrFfv1Options.FormatLabel(ffv1Hdr):video&&settings.Av1Hdr&&S("Codec")=="AV1"&&direct.Checked&&encoder.Id is "CPU" or "AMD" or "NVIDIA"?L.T("hdr.experimental")+" · AV1 Main / 4:2:0 / 10-bit":video&&settings.Vp9Hdr&&S("Codec")=="VP9"?L.T("hdr.experimental")+" · VP9 Profile 2 / 4:2:0 / 10-bit":video&&HevcHdrActive(encoder.Id)?HevcHdrSummary(encoder.Id):settings.CaptureTarget=="Webcam"?L.T("webcam.onlyEncoding",S("Container")=="webm"?"VP9":"H.264",S("Container")=="webm"?"WebM":S("Container").ToUpperInvariant()):!video?L.T("ui.066"):lossless?L.T(ffv1Gpu?"ffv1.gpuSummary":"lossless.summary"):automatic.Checked?L.T("ui.067"):S("Codec")=="MPEG4"&&encoder.Id!="CPU"?L.T("ui.068"):L.T("encoder.summary",S("Codec"),encoder.ToString());
     }
     void ToggleCompact()=>SetCompact(!compact,true);
     void SetCompact(bool value,bool persist)
@@ -443,8 +444,8 @@ public sealed partial class MainForm : Form
         dialog.Show(this);
     }
     bool GlobalShortcutsBlocked=>recoveryDialogOpen||capturingKey||activePicker is not null||selectingRecordingArea||(editingEncoderSettings&&activeEncoderSettings is null&&shortcutDialog is null);
-    bool CanInvokeGlobalShortcut(int id)=>!GlobalShortcutsBlocked||
-        (id is >=4 and <=7 or RegionCropShortcutId or DirectXScreenshotShortcutId or FullScreenScreenshotShortcutId)&&(presetDialogDepth>0||recoveryDialogOpen)&&!capturingKey&&activePicker is null&&!selectingRecordingArea;
+    bool CanInvokeGlobalShortcut(int id)=>(!NoRecording||id is not (1 or 2 or 4))&&(!GlobalShortcutsBlocked||
+        (id is >=4 and <=7 or RegionCropShortcutId or DirectXScreenshotShortcutId or FullScreenScreenshotShortcutId)&&(presetDialogDepth>0||recoveryDialogOpen)&&!capturingKey&&activePicker is null&&!selectingRecordingArea);
     bool CanRecordWithMenuOpen=>!recoveryDialogOpen&&!capturingKey&&activePicker is null&&!selectingRecordingArea;
     bool RecordingSettingsLocked=>preparingRecording||TargetBusy;
     readonly Dictionary<ToolStripMenuItem,Control?> idleMenuItems=new();
@@ -519,12 +520,12 @@ public sealed partial class MainForm : Form
         RefreshRecordingOutputControls();
         languageSelector.Enabled=!active&&!saving;
         targetButton.Enabled=!active&&!saving;targetButton.Visible=!active&&!saving;
-        if(inputs.ContainsKey("Cursor"))inputs["Cursor"].Enabled=!active&&!saving&&settings.CaptureTarget is not ("Audio" or "GameWindow");
+        if(inputs.ContainsKey("Cursor"))inputs["Cursor"].Enabled=!active&&!saving&&settings.CaptureTarget is not ("NoRecording" or "Audio" or "GameWindow");
         RefreshWebcamButton();
         record.Text=saving?L.T("ui.084"):active?L.T("ui.085"):L.T("button.record");
         RefreshCompactShortcutHint();
         recordHint.SetToolTip(record,L.T(active?"record.stopHint":"record.startHint")+"\n"+ShortcutHints.Global(settings.StartKey));
-        ThemeControlStyling.SetRecordingButtonState(record,active);record.Enabled=!saving;
+        ThemeControlStyling.SetRecordingButtonState(record,active,NoRecording);record.Enabled=!saving&&!NoRecording;
         pause.Enabled=active&&!saving;pause.SetState(active&&session?.Paused==true,settings.PauseKey);
         saveButton.Visible=!active&&!saving;saveButton.Enabled=!active&&!saving;
         RefreshPendingSettings();
@@ -557,7 +558,7 @@ public sealed partial class MainForm : Form
         areaToggleButton.Checked=settings.AreaHidden;
         areaToggleButton.Enabled=settings.CaptureTarget=="Rectangle";
         // Full-display recording never needs an oversized border window. Keep capture bounds separate.
-        if(preview||startupAreaDeferred||settings.CaptureTarget is "Display" or "Window" or "GameWindow" or "Audio" or "Webcam"||settings.AreaHidden||!IsHandleCreated||targetMenu.Visible)area.Hide();
+        if(preview||NoRecording||startupAreaDeferred||settings.CaptureTarget is "Display" or "Window" or "GameWindow" or "Audio" or "Webcam"||settings.AreaHidden||!IsHandleCreated||targetMenu.Visible)area.Hide();
         else if(!area.Visible){if(!area.Locked&&!area.FixedArea)area.RecoverCaption();area.Show();}
         activeEncoderSettings?.RefreshWebcamRecordingTarget();
     }
@@ -634,6 +635,7 @@ public sealed partial class MainForm : Form
             if(!startOnly){session.Stop();ClearRecordingWarning();UpdateRecordingVisual();SetStatus(L.T("ui.101"));}
             return;
         }
+        if(NoRecording)return;
         if(recordingDelayTimer.Enabled){if(!startOnly)CancelRecordingDelay();return;}
         int targetRevision=game?.Revision??recordingTargetRevision;
         bool SelectionChanged()
@@ -752,6 +754,7 @@ public sealed partial class MainForm : Form
             {
                 AdvancedRecordingDraft.Copy(openDraft.Read(),settings);UpdateEncoderChoice();
             }
+            if(NoRecording||SelectionChanged())return;
             ReadSettings();if(settings.CaptureTarget=="GameWindow")D3D12GameSource.Validate(settings);HdrRecordingOptions.Validate(settings);RegisterKeys();EnsureStorageBeforeRecording();screenshotCapture.ReleaseSession();recordingSizeNotice="";area.RecordingSizeNotice="";status.Font=Font;
             if(fileNameDialog?.ReadFileNameDraft() is {} pendingNames)
             {
@@ -862,7 +865,7 @@ public sealed partial class MainForm : Form
     {
         if(m.Msg==0x001C)UpdatePrintScreenActivation(m.WParam!=IntPtr.Zero); // WM_ACTIVATEAPP
         if(HandleMoveOnlyOwnerMessage(ref m))return;
-        if(m.Msg==ObservedKeyMessage){HandleObservedKey(m.WParam.ToInt32(),m.LParam.ToInt32());return;}if(m.Msg==0x219)QueueWebcamRefresh();if(m.Msg==0x312&&!settings.AllowOverlappingHotkeys&&!settings.PassGlobalHotkeys&&hotkeys.Contains(m.WParam.ToInt32()))ShortcutMenuMask.SuppressAlt((uint)(m.LParam.ToInt64()&0xFFFF));if(m.Msg==0x312&&CanInvokeGlobalShortcut(m.WParam.ToInt32())){switch(m.WParam.ToInt32()){case 1:ToggleRecording();break;case 2:Try(()=>{session?.TogglePause();UpdateRecordingVisual();});break;case 3:ToggleArea();break;case 4:RequestScreenshot();break;case 5:RequestIndependentScreenshot(false);break;case 6:RequestIndependentScreenshot(true);break;case 7:RequestActiveWindowScreenshot();break;case 19:ToggleWebcamLivePreview();break;case 20:ToggleMouseEffectDisplay();break;case SharedOverlayPreviewShortcutId:ToggleMouseEffectDisplay();ToggleWebcamLivePreview();break;case 21:InvokeGlobalTargetAction(11);break;case 23:InvokeGlobalTargetAction(12);break;case 24:InvokeGlobalTargetAction(13);break;case 25:InvokeGlobalTargetAction(14);break;case 26:InvokeGlobalTargetAction(15);break;case 27:InvokeGlobalTargetAction(16);break;case 29:InvokeGlobalTargetAction(17);break;case 32:InvokeGlobalTargetAction(18);break;case 33:InvokeGlobalTargetAction(19);break;case 34:InvokeGlobalTargetAction(20);break;case FullScreenScreenshotShortcutId:RequestFullScreenScreenshot();break;case DirectXScreenshotShortcutId:RequestDirectXScreenshot();break;case RegionCropShortcutId:RequestRegionCropScreenshot();break;default:if(m.WParam.ToInt32() is >=8 and <=18)InvokeGlobalTargetAction(m.WParam.ToInt32()-8);break;}}base.WndProc(ref m);}
+        if(m.Msg==ObservedKeyMessage){HandleObservedKey(m.WParam.ToInt32(),m.LParam.ToInt32());return;}if(m.Msg==0x219)QueueWebcamRefresh();if(m.Msg==0x312&&!settings.AllowOverlappingHotkeys&&!settings.PassGlobalHotkeys&&hotkeys.Contains(m.WParam.ToInt32()))ShortcutMenuMask.SuppressAlt((uint)(m.LParam.ToInt64()&0xFFFF));if(m.Msg==0x312&&CanInvokeGlobalShortcut(m.WParam.ToInt32())){switch(m.WParam.ToInt32()){case 1:ToggleRecording();break;case 2:Try(()=>{session?.TogglePause();UpdateRecordingVisual();});break;case 3:ToggleArea();break;case 4:RequestScreenshot();break;case 5:RequestIndependentScreenshot(false);break;case 6:RequestIndependentScreenshot(true);break;case 7:RequestActiveWindowScreenshot();break;case 19:ToggleWebcamLivePreview();break;case 20:ToggleMouseEffectDisplay();break;case SharedOverlayPreviewShortcutId:ToggleMouseEffectDisplay();ToggleWebcamLivePreview();break;case 21:InvokeGlobalTargetAction(11);break;case 23:InvokeGlobalTargetAction(12);break;case 24:InvokeGlobalTargetAction(13);break;case 25:InvokeGlobalTargetAction(14);break;case 26:InvokeGlobalTargetAction(15);break;case 27:InvokeGlobalTargetAction(16);break;case 29:InvokeGlobalTargetAction(17);break;case 32:InvokeGlobalTargetAction(18);break;case 33:InvokeGlobalTargetAction(19);break;case 34:InvokeGlobalTargetAction(20);break;case NoRecordingShortcutId:InvokeGlobalTargetAction(21);break;case FullScreenScreenshotShortcutId:RequestFullScreenScreenshot();break;case DirectXScreenshotShortcutId:RequestDirectXScreenshot();break;case RegionCropShortcutId:RequestRegionCropScreenshot();break;default:if(m.WParam.ToInt32() is >=8 and <=18)InvokeGlobalTargetAction(m.WParam.ToInt32()-8);break;}}base.WndProc(ref m);}
     void SaveProfileForExit(){activeEncoderSettings?.RememberWindowSize();ReadSettingsCore(save:true);}
     void HandleClosing(object? sender,FormClosingEventArgs e)
     {

@@ -11,13 +11,13 @@ if($zipPath.StartsWith($runtimeRoot+[IO.Path]::DirectorySeparatorChar,[StringCom
 $native=@('FreedomSnapRec.Imaging.dll','FreedomSnapRec.Capture.dll','D3D12CaptureHook.dll','D3D12CaptureHook.x86.dll','LegacyCaptureHook.x64.dll','LegacyCaptureHook.x86.dll','GameHookHost.x64.exe','GameHookHost.x86.exe')
 $documents=@('LICENSE.txt','LICENSE.en.txt','THIRD-PARTY-NOTICES.md','PUBLICATION.md','README.md','ReadMe(KR).MD','ReadMe(EN).md','FFmpeg-SETUP.txt')
 $managed=@('FreedomSnapRec.dll','FreedomSnapRec.deps.json','FreedomSnapRec.runtimeconfig.json','NAudio.Core.dll','NAudio.Wasapi.dll','ScreenRecorderLib.dll')
-$required=@('FreedomSnapRec.exe','FreedomSnapRec.ico','Languages/ko-KR/about.txt','Languages/en-US/about.txt','licenses/Jpegli-BSD.txt','licenses/libjpeg-turbo-LICENSE.txt','licenses/libjpeg-turbo-README.ijg.txt','licenses/Highway-LICENSE.txt','licenses/skcms-BSD.txt','licenses/NAudio-MIT.txt','licenses/ScreenRecorderLib-MIT.txt','licenses/Microsoft-Detours-MIT.txt','licenses/NVIDIA-NVENC-header-MIT.txt','licenses/CC-BY-4.0.txt','licenses/dotnet-host-10.0.16/LICENSE.txt','licenses/dotnet-host-10.0.16/THIRD-PARTY-NOTICES.txt','sound/셔터음 출처(Source of the shutter sound).txt')+$native+$documents
+$required=@('FreedomSnapRec.exe','Icon/FreedomSnapRec.ico','Languages/ko-KR/about.txt','Languages/en-US/about.txt','licenses/Jpegli-BSD.txt','licenses/libjpeg-turbo-LICENSE.txt','licenses/libjpeg-turbo-README.ijg.txt','licenses/Highway-LICENSE.txt','licenses/skcms-BSD.txt','licenses/NAudio-MIT.txt','licenses/ScreenRecorderLib-MIT.txt','licenses/Microsoft-Detours-MIT.txt','licenses/NVIDIA-NVENC-header-MIT.txt','licenses/CC-BY-4.0.txt','licenses/dotnet-host-10.0.16/LICENSE.txt','licenses/dotnet-host-10.0.16/THIRD-PARTY-NOTICES.txt','sound/셔터음 출처(Source of the shutter sound).txt')+$native+$documents
 if(!$SelfContained){$required+=$managed}else{$required+=@('ScreenRecorderLib.dll')}
 foreach($n in 1..7){$required+="sound/shutter$n.wav"}
 foreach($relative in $required){if(!(Test-Path -LiteralPath (Join-Path $runtimeRoot $relative) -PathType Leaf)){throw "Required release file missing: $relative"}}
 if(!(Get-ChildItem -LiteralPath (Join-Path $runtimeRoot 'Themes') -Filter '*.ini' -File)){throw 'No theme files found.'}
 if($SelfContained){foreach($name in @('NETCore-LICENSE.txt','NETCore-THIRD-PARTY-NOTICES.txt','WindowsDesktop-LICENSE.txt')){if(!(Get-ChildItem -LiteralPath (Join-Path $runtimeRoot 'licenses') -File -Recurse -Filter $name)){throw "Self-contained runtime notice missing: $name"}}}
-$roots=@('FreedomSnapRec.exe','FreedomSnapRec.ico','FreedomSnapRec2(Multi run example).bat')+$native+$managed+$documents
+$roots=@('FreedomSnapRec.exe','Icon/FreedomSnapRec.ico','FreedomSnapRec2(Multi run example).bat')+$native+$managed+$documents
 $entries=@(foreach($file in Get-ChildItem -LiteralPath $runtimeRoot -File -Recurse){
     $relative=$file.FullName.Substring($runtimeRoot.Length+1).Replace('\','/')
     if($relative -match '(^|/)(tools|Cache|cache|Recordings|logs|obj|bin|\.git)(/|$)' -or $file.Extension -in @('.pdb','.log','.partial','.tmp') -or $relative -eq 'licenses/FFmpeg-build-info.json'){continue}

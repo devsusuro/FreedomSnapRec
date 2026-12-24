@@ -1,7 +1,7 @@
 ﻿I put my own resources into developing this program.
-Made using ChatGPT Codex.
+Made using ChatGPT Codex, Claude Code.
 
-Copyright (c) 2026 OGL2 (South Korea)
+Copyright (c) OGL2 (South Korea)
 
 * Github : https://github.com/devsusuro/FreedomSnapRec
 

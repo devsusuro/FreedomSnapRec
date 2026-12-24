@@ -15,15 +15,16 @@ internal static class LocalGlobalShortcutTests
         Directory.CreateDirectory(directory);var results=new List<object>();
         void Check(string name,Action action){try{action();results.Add(new{name,passed=true});}catch(Exception e){results.Add(new{name,passed=false,error=e.ToString()});}finally{L.Load("ko-KR");}File.WriteAllText(Path.Combine(directory,"local-global-results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));}
         Settings Config(string name,string language="ko-KR")=>new(Path.Combine(directory,name+".ini")){Language=language,StartKey="",PauseKey="",HideKey="",ScreenshotKey="",RegionScreenshotKey="",ClientScreenshotKey="",ActiveWindowScreenshotKey=""};
-        Check("Local defaults F1-F5/F9-F12 / global defaults None / INI defaults and explicit values preserved",()=>
+        Check("Local defaults F1-F6/F9-F12 / global defaults None / INI defaults and explicit values preserved",()=>
         {
-            var settings=Config("defaults");for(int i=0;i<9;i++)if(Value(settings,MainForm.LocalTargetShortcutKeys[i])!="F"+(i<5?i+1:i+4)||Value(settings,MainForm.TargetShortcutKeys[i])!="")throw new Exception("Defaults");
+            var settings=Config("defaults");string[] expected=["F1","F2","F3","","","F9","F10","F11","F12","F6","","F7","F8","","","","","F5","","","F4",""];
+            if(!MainForm.LocalTargetShortcutKeys.Select(k=>Value(settings,k)).SequenceEqual(expected)||MainForm.TargetShortcutKeys.Any(k=>Value(settings,k)!=""))throw new Exception("Defaults");
             settings.LocalSelectAreaKey="Ctrl+Shift+F12";settings.LocalRectangleAreaKey="";settings.SelectAreaKey="Ctrl+Alt+F11";settings.Save();var loaded=new Settings(settings.ConfigPath);
             if(loaded.LocalSelectAreaKey!=settings.LocalSelectAreaKey||loaded.LocalRectangleAreaKey!=""||loaded.LocalCursorToggleKey!="F12"||loaded.SelectAreaKey!=settings.SelectAreaKey)throw new Exception("Roundtrip");
         });
-        Check("Migration keeps existing global and picker keys instead of taking them with new defaults",()=>
+        Check("Explicit Hotkeys section preserves blank locals and assigned globals",()=>
         {
-            string path=Path.Combine(directory,"legacy.ini");File.WriteAllText(path,"[Recorder]\nSelectAreaKey=F1\nStartKey=F6\nCaptureCopyKey=F9\n");var settings=new Settings(path);
+            string path=Path.Combine(directory,"legacy.ini");File.WriteAllText(path,"[Hotkeys]\nLocalSelectAreaKey=\nLocalSystemAudioToggleKey=\nSelectAreaKey=F1\nStartKey=F6\nCaptureCopyKey=F9\n");var settings=new Settings(path);
             if(settings.SelectAreaKey!="F1"||settings.StartKey!="F6"||settings.CaptureCopyKey!="F9"||settings.LocalSelectAreaKey!=""||settings.LocalSystemAudioToggleKey!=""||settings.LocalCursorToggleKey!="F12"||settings.LocalRectangleAreaKey!="F2")throw new Exception("Existing keys displaced");
             settings.LocalSelectAreaKey="Ctrl+F12";settings.Save();if(new Settings(path).LocalSelectAreaKey!="Ctrl+F12")throw new Exception("Explicit local overwritten");
         });
@@ -48,9 +49,17 @@ internal static class LocalGlobalShortcutTests
                     var lp=dialog.PointToClient(left.PointToScreen(Point.Empty));var rp=dialog.PointToClient(right.PointToScreen(Point.Empty));xLocal??=lp.X;xGlobal??=rp.X;
                     if(lp.X!=xLocal||rp.X!=xGlobal||lp.Y!=rp.Y||left.RectangleToScreen(left.ClientRectangle).Right>=right.RectangleToScreen(right.ClientRectangle).Left)throw new Exception("Column alignment");
                 }
-                if(All(dialog).OfType<HotkeyBox>().Count()!=22||All(dialog).OfType<Button>().Any(b=>b.Text=="?"))throw new Exception("Count/help");
+                if(All(dialog).OfType<HotkeyBox>().Count()!=MainForm.TargetShortcutKeys.Length+MainForm.LocalTargetShortcutKeys.Length||All(dialog).OfType<Button>().Any(b=>b.Text=="?"))throw new Exception("Count/help");
                 var close=All(dialog).OfType<Button>().Single(b=>b.DialogResult==DialogResult.OK);
-                var last=(HotkeyBox)inputs[MainForm.LocalTargetShortcutKeys[8]];
+                var last=(HotkeyBox)inputs["LocalFpsDisplayKey"];
+                foreach(string prefix in new[]{"Local",""})
+                {
+                    var first=inputs[prefix+"NoRecordingKey"].Parent!;
+                    var second=inputs[prefix+"SelectAreaKey"].Parent!;
+                    if(first.Parent!=second.Parent||first.Parent!.Controls.GetChildIndex(first)!=1||first.Parent.Controls.GetChildIndex(second)!=2)throw new Exception("No recording row order");
+                }
+                var scroll=All(dialog).OfType<FlowLayoutPanel>().Single(c=>c.AutoScroll);scroll.AutoScrollPosition=new Point(0,scroll.VerticalScroll.Maximum);
+                Application.DoEvents();
                 int gap=close.PointToScreen(Point.Empty).Y-last.Parent!.RectangleToScreen(last.Parent.ClientRectangle).Bottom;
                 if(close.Height<TextRenderer.MeasureText(close.Text,close.Font).Height+10||gap<0||gap>20)throw new Exception("Close text clipped or excess gap");
                 if(open==0){using var image=new Bitmap(dialog.Width,dialog.Height);dialog.DrawToBitmap(image,new Rectangle(Point.Empty,dialog.Size));image.Save(Path.Combine(directory,code+"-local-global.png"));}
@@ -59,21 +68,27 @@ internal static class LocalGlobalShortcutTests
             foreach(string key in MainForm.TargetShortcutKeys.Concat(MainForm.LocalTargetShortcutKeys))if(inputs[key].IsDisposed||inputs[key].Parent!=null)throw new Exception("Controls disposed on close");
             Field<ComboBox>(main,"languageSelector").SelectedIndex=code=="ko-KR"?1:0;Application.DoEvents();using(var dialog=main.CreateTargetShortcutDialog()){if(dialog.Text!=L.T("targetKeys.button"))throw new Exception("Language switch");}main.Close();
         });
-        Check("Local edits save immediately / displace global and other local fields / clear / rollback on failed INI write",()=>
+        Check("Local edits preserve existing assignments and save explicitly / locked INI retry",()=>
         {
             var settings=Config("edit");settings.StartKey="Alt+2";using var main=new MainForm(settings,preview:true);main.Show();Application.DoEvents();var inputs=Field<Dictionary<string,Control>>(main,"inputs");string notice="";main.ShortcutNotice=text=>notice=text;
             using(var dialog=main.CreateTargetShortcutDialog())
             {
                 dialog.Show();Application.DoEvents();Enter((HotkeyBox)inputs["LocalSystemAudioToggleKey"],Keys.Alt|Keys.D2);
-                if(settings.StartKey!=""||new Settings(settings.ConfigPath).StartKey!=""||settings.LocalSystemAudioToggleKey!="Alt+2"||!notice.Contains(L.T("ui.055")))throw new Exception("Local to global duplicate");
-                Enter((HotkeyBox)inputs["SystemAudioToggleKey"],Keys.Alt|Keys.D2);if(settings.LocalSystemAudioToggleKey!=""||!notice.Contains(L.T("targetKeys.scopedLocal",L.T("targetKeys.system"))))throw new Exception("Global to local duplicate");
-                Enter((HotkeyBox)inputs["LocalMicrophoneToggleKey"],Keys.F12);if(settings.LocalCursorToggleKey!=""||new Settings(settings.ConfigPath).LocalMicrophoneToggleKey!="F12"||Field<bool>(main,"capturingKey"))throw new Exception("Local to local duplicate/focus");
-                ((HotkeyBox)inputs["LocalMicrophoneToggleKey"]).ClearShortcut();if(new Settings(settings.ConfigPath).LocalMicrophoneToggleKey!="")throw new Exception("Clear");dialog.Close();
+                if(settings.StartKey!="Alt+2"||settings.LocalSystemAudioToggleKey!="F9")throw new Exception("Local to global duplicate");
+                Enter((HotkeyBox)inputs["SystemAudioToggleKey"],Keys.F9);
+                if(settings.LocalSystemAudioToggleKey!="F9"||settings.SystemAudioToggleKey!="")throw new Exception("Global to local duplicate");
+                Enter((HotkeyBox)inputs["LocalMicrophoneToggleKey"],Keys.F12);
+                if(settings.LocalCursorToggleKey!="F12"||settings.LocalMicrophoneToggleKey!="F10"||Field<bool>(main,"capturingKey"))throw new Exception("Local duplicate");
+                settings.Save();
+                ((HotkeyBox)inputs["LocalMicrophoneToggleKey"]).ClearShortcut();dialog.Close();
             }
+            if(new Settings(settings.ConfigPath).LocalMicrophoneToggleKey!="F10")throw new Exception("Early write");
             using(var locked=new FileStream(settings.ConfigPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
             {
-                bool failed=false;try{main.CommitShortcut("LocalCursorToggleKey","Ctrl+F12");}catch(Exception e)when(e is IOException or UnauthorizedAccessException){failed=true;}if(!failed||settings.LocalCursorToggleKey!=""||((HotkeyBox)inputs["LocalCursorToggleKey"]).Value!="")throw new Exception("Rollback");
+                bool failed=false;try{settings.Save();}catch(Exception e)when(e is IOException or UnauthorizedAccessException){failed=true;}
+                if(!failed||settings.LocalMicrophoneToggleKey!="")throw new Exception("Locked save");
             }
+            settings.Save();if(new Settings(settings.ConfigPath).LocalMicrophoneToggleKey!="")throw new Exception("Clear");
             main.Close();
         });
         Check("Focus restored during completion does not restart capture in local, global or main shortcut fields",()=>
@@ -89,11 +104,11 @@ internal static class LocalGlobalShortcutTests
                 box.CaptureChanged+=Restore;
                 try
                 {
-                    Enter(box,Keys.F2);Application.DoEvents();
-                    if(Field<bool>(box,"capturing")||Field<bool>(main,"capturingKey")||box.Value!="F2"||box.Text!="F2"||new Settings(settings.ConfigPath).GetType().GetField(key)!.GetValue(new Settings(settings.ConfigPath)) as string!="F2")throw new Exception("Focus return restarted capture or lost assignment: "+key);
+                    Enter(box,Keys.Control|Keys.F22);Application.DoEvents();settings.Save();
+                    if(Field<bool>(box,"capturing")||Field<bool>(main,"capturingKey")||box.Value!="Ctrl+F22"||box.Text!="Ctrl+F22"||new Settings(settings.ConfigPath).GetType().GetField(key)!.GetValue(new Settings(settings.ConfigPath)) as string!="Ctrl+F22")throw new Exception("Focus return restarted capture or lost assignment: "+key);
                 }
                 finally{box.CaptureChanged-=Restore;}
-                Enter(box,Keys.Control|Keys.F12);if(box.Value!="Ctrl+F12"||Field<bool>(box,"capturing"))throw new Exception("Next deliberate edit blocked");
+                Enter(box,Keys.Control|Keys.F12);if(box.Value!="Ctrl+F12"||Field<bool>(box,"capturing"))throw new Exception("Next deliberate edit blocked");box.ClearShortcut();
             }
             dialog.Close();main.Close();
         });
@@ -107,12 +122,12 @@ internal static class LocalGlobalShortcutTests
         });
         Check("Global dispatch independent of local key / updated menu and source hints / no global registration of local defaults",()=>
         {
-            var settings=Config("global");using var main=new MainForm(settings,preview:true);main.Show();Application.DoEvents();main.ShortcutNotice=_=>{};var inputs=Field<Dictionary<string,Control>>(main,"inputs");
-            main.CommitShortcut("SystemAudioToggleKey","F9");if(settings.LocalSystemAudioToggleKey!="")throw new Exception("Fixed default not displaced");var system=(CheckBox)inputs["SystemAudio"];bool before=system.Checked;if(main.HandleFunctionKey(Keys.F9))throw new Exception("Cleared local executed");
+            var settings=Config("global");settings.AllowOverlappingHotkeys=false;foreach(var field in Settings.GlobalHotkeyFields)typeof(Settings).GetField(field)!.SetValue(settings,"");using var main=new MainForm(settings,preview:true);main.Show();Application.DoEvents();main.ShortcutNotice=_=>{};var inputs=Field<Dictionary<string,Control>>(main,"inputs");
+            main.CommitShortcut("SystemAudioToggleKey","F9");if(settings.LocalSystemAudioToggleKey!="F9"||settings.SystemAudioToggleKey!="")throw new Exception("Existing local changed");main.CommitShortcut("LocalSystemAudioToggleKey","");main.CommitShortcut("SystemAudioToggleKey","F9");var system=(CheckBox)inputs["SystemAudio"];bool before=system.Checked;if(main.HandleFunctionKey(Keys.F9))throw new Exception("Cleared local executed");
             var message=Message.Create(main.Handle,0x312,(IntPtr)13,IntPtr.Zero);typeof(MainForm).GetMethod("WndProc",Flags)!.Invoke(main,new object[]{message});if(system.Checked==before)throw new Exception("Global action tied to local binding");
-            main.CommitShortcut("LocalDisplayMenuKey","Ctrl+F12");main.BuildTargetMenu();if(!Field<ContextMenuStrip>(main,"targetMenu").Items[2].Text!.Contains("Ctrl+F12")||Field<ContextMenuStrip>(main,"targetMenu").Items[2].Text!.Contains("(F3)"))throw new Exception("Stale menu label");
+            main.CommitShortcut("LocalDisplayMenuKey","Ctrl+F12");main.BuildTargetMenu();if(!Field<ContextMenuStrip>(main,"targetMenu").Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag is "Display").Text!.Contains("Ctrl+F12")||Field<ContextMenuStrip>(main,"targetMenu").Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag is "Display").Text!.Contains("(F3)"))throw new Exception("Stale menu label");
             main.CommitShortcut("LocalMicrophoneToggleKey","Alt+F11");if(!((SourceToggle)inputs["Microphone"]).HintText.Contains("Alt+F11")||((SourceToggle)inputs["Microphone"]).HintText.Contains("(F10)"))throw new Exception("Stale source hint");
-            var ids=new List<int>();main.RegisterHotkey=(h,id,m,k)=>{ids.Add(id);return false;};main.HotkeyFailureNotice=_=>{};Set(main,"preview",false);Call(main,"RegisterKeys");if(!ids.SequenceEqual(new[]{13,20}))throw new Exception("Local keys registered globally");Set(main,"preview",true);main.Close();
+            var ids=new List<int>();main.RegisterHotkey=(h,id,m,k)=>{ids.Add(id);return false;};main.HotkeyFailureNotice=_=>{};Set(main,"preview",false);Call(main,"RegisterKeys");if(!ids.SequenceEqual(new[]{13}))throw new Exception("Local keys registered globally");Set(main,"preview",true);main.Close();
         });
     }
 }

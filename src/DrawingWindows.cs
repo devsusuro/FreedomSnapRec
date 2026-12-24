@@ -84,6 +84,7 @@ internal sealed class DrawingController:IDisposable
     internal void Select(DrawingTool tool){if(disposed||Input.IsDisposed||Toolbar.IsDisposed||Toolbar.Disposing||owner.Disposing||owner.IsDisposed)return;pointerEpoch++;Input.CancelStroke();Tool=tool;Input.RefreshDrawingCursor();Toolbar.RefreshButtons();bool show=surfaceShown&&allowInput&&!InputSuspended&&Document.Snapshot.Enabled&&tool!=DrawingTool.Pointer;if(show)Input.EnsureExcluded();Input.Visible=show;ConfigurePointer();InputStateChanged?.Invoke();}
     internal bool HandleHistoryKey(Keys key)
     {
+        if(!owner.SupportsDrawing)return false;
         if(CanClear&&owner.DrawingClearShortcut.Length>0)
         {
             var shortcut=Native.ParseKey(owner.DrawingClearShortcut);uint modifiers=((key&Keys.Control)!=0?2u:0)|((key&Keys.Alt)!=0?1u:0)|((key&Keys.Shift)!=0?4u:0);

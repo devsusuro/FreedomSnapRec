@@ -175,7 +175,7 @@ public sealed partial class MainForm
         bool active=session?.Active==true,saving=session?.Finalizing==true;
         bool live=session is IWebcamInputControl input&&input.CanSetWebcamInput;
         bool canSelect=webcamPresent||webcamDetectionFailed&&button.Checked;
-        button.Enabled=!saving&&(active?live&&(webcamPresent||button.Checked):canSelect&&settings.CaptureTarget is not ("Audio" or "Webcam"));
+        button.Enabled=!saving&&(active?live&&(webcamPresent||button.Checked):canSelect&&settings.CaptureTarget is not ("NoRecording" or "Audio" or "Webcam"));
         button.DetailHint=(!webcamPresent?L.T(webcamDetectionFailed?"webcam.unavailable":"webcam.none")+"\r\n":"")+L.T(session?.Active==true?"webcam.liveToggleHint":"webcam.previewOnly");
         button.RefreshLanguage();
     }

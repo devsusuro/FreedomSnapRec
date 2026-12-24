@@ -63,7 +63,7 @@ public sealed partial class MainForm
 
     void TickRecordingDelay()
     {
-        if(!RecordingCountdownEnabled){CancelRecordingDelay();return;}
+        if(NoRecording||!RecordingCountdownEnabled){CancelRecordingDelay();return;}
         double elapsed=delayClock.Elapsed.TotalSeconds;
         int seconds=delayDuration-(int)elapsed;
         if(seconds>0)

@@ -16,6 +16,7 @@ public sealed partial class MainForm
     readonly System.Windows.Forms.Timer targetTimer=new(){Interval=200};
     string? nonWindowCaptureApi;
     string EffectiveMode=>settings.CaptureTarget=="Audio"?"소리만":B("SystemAudio")||B("Microphone")?"화면+소리":"화면만";
+    bool NoRecording=>settings.CaptureTarget=="NoRecording";
     bool TargetBusy=>session?.Active==true||RecordingSaving;
     void InitializeTargetMenu(FlowLayoutPanel row)
     {
@@ -46,6 +47,15 @@ public sealed partial class MainForm
             g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Color.Transparent);var color=light?Color.White:Color.FromArgb(30,85,135);
             using var pen=new Pen(color,2);using var fill=new SolidBrush(Color.FromArgb(110,color));
             if(kind.StartsWith("Audio",StringComparison.Ordinal)){g.ScaleTransform(24/44f,24/42f);SourceToggle.DrawGlyph(g,"SystemAudio",color);}
+            else if(kind=="NoRecording")
+            {
+                using var green=new SolidBrush(Color.FromArgb(18,143,63));
+                using var border=new Pen(Color.FromArgb(30,85,135),2);
+                g.FillRectangle(Brushes.SkyBlue,2,4,20,16);
+                g.DrawRectangle(border,2,4,20,16);
+                g.FillEllipse(Brushes.Firebrick,5,7,5,5);
+                g.FillPolygon(green,new PointF[]{new(8,17),new(14.5f,8),new(20,17)});
+            }
             else if(kind=="Webcam"){g.ScaleTransform(24/44f,24/42f);SourceToggle.DrawGlyph(g,"Webcam",color);}
             else if(kind=="Display"){g.DrawRectangle(pen,2,3,20,14);g.DrawLine(pen,12,17,12,21);g.DrawLine(pen,7,21,17,21);}
             else if(kind=="PointerDisplay")g.DrawRectangle(pen,2,3,20,18);
@@ -85,11 +95,12 @@ public sealed partial class MainForm
         foreach(ToolStripItem item in targetMenu.Items.Cast<ToolStripItem>().ToArray())item.Dispose();targetMenu.Items.Clear();
         ToolStripMenuItem Item(string key,string kind,Action? action=null)
         {
-            int shortcutIndex=kind switch{"Select"=>0,"Rectangle"=>1,"Display"=>2,"Window"=>3,"AudioMP3"=>4,"AudioAAC"=>9,"Webcam"=>10,"AudioOpus"=>13,"AudioWav"=>14,"WindowClient"=>15,"GameWindow"=>17,"PointerDisplay"=>18,"ActiveWindow"=>19,"ActiveWindowClient"=>20,_=>-1};
+            int shortcutIndex=kind switch{"NoRecording"=>21,"Select"=>0,"Rectangle"=>1,"Display"=>2,"Window"=>3,"AudioMP3"=>4,"AudioAAC"=>9,"Webcam"=>10,"AudioOpus"=>13,"AudioWav"=>14,"WindowClient"=>15,"GameWindow"=>17,"PointerDisplay"=>18,"ActiveWindow"=>19,"ActiveWindowClient"=>20,_=>-1};
             var item=new TargetMenuItem(shortcutIndex>=0?TargetMenuCaption(key,shortcutIndex):L.T(key),TargetImage(kind)){Tag=kind,Font=targetMenuHeadingFont,Checked=kind=="WindowClient"?settings.CaptureTarget=="Window"&&settings.CaptureWindowClientOnly:settings.CaptureTarget==kind&&(kind!="Window"||!settings.CaptureWindowClientOnly)};
             if(settings.RecordingTargetPolicy.Length>0)item.Checked=kind==settings.RecordingTargetPolicy;
             if(action is not null)item.Click+=(s,e)=>Try(action);targetMenu.Items.Add(item);return item;
         }
+        Item("target.noRecording","NoRecording",SelectNoRecording);
         Item("target.select","Select",SelectArea);
         Item("target.rectangle","Rectangle",()=>{UseCustomArea();area.SetArea(settings.Area);UpdateAreaVisibility();});
         var displays=Item("target.display","Display");
@@ -236,14 +247,36 @@ public sealed partial class MainForm
         area.Hide();UpdateTargetControls();
         if(autoAudio)SetStatus(L.T("audioOnly.autoSpeaker"),showDialog:false,passive:true);
     }
+    void SelectNoRecording()
+    {
+        if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
+        BeginTargetSelection();
+        settings.RecordingTargetPolicy="";
+        settings.CaptureTarget="NoRecording";
+        settings.CaptureDisplay="";
+        settings.Area=settings.RectangleArea??area.CaptureArea;
+        area.Hide();
+        UpdateTargetControls();
+    }
     void UpdateTargetControls()
     {
         if(!inputs.ContainsKey("Microphone"))return;
+        // Hidden targets skip polling. Release the drawing surface and input immediately.
+        if(!SupportsDrawing&&drawingController is not null)UpdateDrawing();
+        if(NoRecording)
+        {
+            recordingStartAfterScreenshot=null;
+            if(recordingDelayTimer.Enabled)CancelRecordingDelay();
+        }
+        ThemeControlStyling.SetRecordingButtonState(record,session?.Active==true,NoRecording);
+        record.Enabled=!RecordingSaving&&!NoRecording;
+        delayButton.Enabled=!NoRecording;
+        if(IsHandleCreated&&recordingKeysSuppressed!=NoRecording)RegisterKeys();
         bool idle=!TargetBusy;bool rectangle=settings.CaptureTarget=="Rectangle",audio=settings.CaptureTarget=="Audio";
-        audioModeNotice.Text=audio?L.T("audioOnly.modeNotice"):settings.CaptureTarget=="Webcam"?L.T("webcam.onlyNotice"):"";
+        audioModeNotice.Text=NoRecording?L.T("target.noRecordingNotice"):audio?L.T("audioOnly.modeNotice"):settings.CaptureTarget=="Webcam"?L.T("webcam.onlyNotice"):"";
 
         bool game=settings.CaptureTarget=="GameWindow";
-        inputs["Cursor"].Enabled=idle&&!audio&&!game;RefreshWebcamButton();RefreshLiveAudioControls();
+        inputs["Cursor"].Enabled=idle&&!audio&&!NoRecording&&!game;RefreshWebcamButton();RefreshLiveAudioControls();
         if(inputs.ContainsKey("AudioCodec"))
         {
             var codec=(ComboBox)inputs["AudioCodec"];if(audio)codec.SelectedItem=settings.AudioCodec;
@@ -259,9 +292,9 @@ public sealed partial class MainForm
             }
             else if(nonWindowCaptureApi is string previous){api.SelectedItem=previous;nonWindowCaptureApi=null;}
             if(!game)api.Items.Remove(D3D12GameSource.CaptureApi);
-            api.Enabled=idle&&!audio&&settings.CaptureTarget is not ("Window" or "GameWindow" or "Webcam");
+            api.Enabled=idle&&!audio&&!NoRecording&&settings.CaptureTarget is not ("Window" or "GameWindow" or "Webcam");
         }
-        string selected=L.T(settings.CaptureTarget switch{"Audio"=>settings.AudioCodec switch{"MP3"=>"target.audioMp3","Opus"=>"target.audioOpus","PCM"=>"target.audioWav",_=>"target.audioAac"},"Display"=>"target.display","Window"=>settings.CaptureWindowClientOnly?"target.windowClient":"target.window","Webcam"=>"target.webcamOnly",_=>"target.rectangle"});
+        string selected=L.T(settings.CaptureTarget switch{"NoRecording"=>"target.noRecording","Audio"=>settings.AudioCodec switch{"MP3"=>"target.audioMp3","Opus"=>"target.audioOpus","PCM"=>"target.audioWav",_=>"target.audioAac"},"Display"=>"target.display","Window"=>settings.CaptureWindowClientOnly?"target.windowClient":"target.window","Webcam"=>"target.webcamOnly",_=>"target.rectangle"});
         if(settings.CaptureTarget=="Display")selected=DisplayName(Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==settings.CaptureDisplay)??Screen.PrimaryScreen!);
         if(settings.CaptureTarget=="Window")selected=L.T(settings.CaptureWindowClientOnly?"target.windowClient":"target.window")+": "+settings.CaptureWindowTitle;
         if(game)selected=L.T("target.gameWindow")+": "+(settings.GameWindowAutoDetect?L.T("capture.game.auto")+(settings.CaptureWindowHandle==0?"":" — "+settings.CaptureWindowTitle):settings.CaptureWindowTitle);
@@ -272,7 +305,7 @@ public sealed partial class MainForm
         if(inputs.ContainsKey("Hardware"))UpdateEncoderChoice();
         RefreshRecordingOutputControls();
         foreach(string key in new[]{"Codec","Fps","FixedFps"})
-            if(inputs.ContainsKey(key))inputs[key].Enabled=idle&&settings.CaptureTarget!="Webcam";
+            if(inputs.ContainsKey(key))inputs[key].Enabled=idle&&!NoRecording&&settings.CaptureTarget!="Webcam";
         RefreshContainerButtons();RefreshAudioModeNoticeLayout();RefreshAviFixedFps();
         UpdateAreaInteraction();
         UpdateAreaVisibility();
@@ -311,7 +344,7 @@ public sealed partial class MainForm
     void ApplyResolvedDisplayChoice(Rectangle? verifiedBounds)
     {
         if(TargetBusy)throw new InvalidOperationException(L.T("ui.078"));
-        if(settings.CaptureTarget is "Audio" or "Webcam"){area.Hide();UpdateTargetControls();return;}
+        if(settings.CaptureTarget is "Audio" or "Webcam" or "NoRecording"){area.Hide();UpdateTargetControls();return;}
         if(settings.RecordingTargetPolicy.Length==0&&settings.CaptureTarget=="Display")settings.Area=(Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==settings.CaptureDisplay)??throw new InvalidOperationException(L.T("ui.079"))).Bounds;
         if(settings.RecordingTargetPolicy.Length==0&&settings.CaptureTarget is "Window" or "GameWindow" && !(settings.CaptureTarget=="GameWindow"&&settings.GameWindowAutoDetect))settings.Area=verifiedBounds??WindowCapture.Prepare(settings);
         area.FixedArea=settings.CaptureTarget is "Display" or "Window" or "GameWindow";area.FixedAreaLabel=settings.CaptureTarget=="Window"?L.T("target.window"):null;

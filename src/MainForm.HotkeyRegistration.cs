@@ -3,6 +3,8 @@ public sealed partial class MainForm
 {
     const int RegionCropShortcutId=28;
     const int SharedOverlayPreviewShortcutId=35;
+    const int NoRecordingShortcutId=36;
+    bool recordingKeysSuppressed;
     static readonly string[] GlobalShortcutKeys=new[]{"StartKey","PauseKey","HideKey","ScreenshotKey","RegionScreenshotKey","ClientScreenshotKey","ActiveWindowScreenshotKey"}.Concat(TargetShortcutKeys).Concat(new[]{"WebcamPreviewKey","MousePreviewKey","RegionCropScreenshotKey","DirectXScreenshotKey","FullScreenScreenshotKey"}).ToArray();
     readonly Dictionary<string,string> startupHotkeyFailures=new();
     bool initialKeysRegistered;
@@ -42,10 +44,12 @@ public sealed partial class MainForm
         finally{clearingShortcutFocus=false;}
     }
     void ShowHotkeyNotice(string title,string message)=>ShowNotification(title,message);
-    static int ShortcutId(string key,int i)=>key switch{"WebcamPreviewKey"=>19,"MousePreviewKey"=>20,"DrawingToggleKey"=>23,"AudioOpusKey"=>24,"AudioWavKey"=>25,"WindowClientMenuKey"=>26,"FpsDisplayKey"=>27,"GameWindowMenuKey"=>29,"PointerDisplayKey"=>32,"ActiveWindowTargetKey"=>33,"ActiveWindowClientTargetKey"=>34,"TextOverlayToggleKey"=>21,"FullScreenScreenshotKey"=>FullScreenScreenshotShortcutId,"DirectXScreenshotKey"=>DirectXScreenshotShortcutId,"RegionCropScreenshotKey"=>RegionCropShortcutId,_=>i+1};
+    static int ShortcutId(string key,int i)=>key switch{"NoRecordingKey"=>NoRecordingShortcutId,"WebcamPreviewKey"=>19,"MousePreviewKey"=>20,"DrawingToggleKey"=>23,"AudioOpusKey"=>24,"AudioWavKey"=>25,"WindowClientMenuKey"=>26,"FpsDisplayKey"=>27,"GameWindowMenuKey"=>29,"PointerDisplayKey"=>32,"ActiveWindowTargetKey"=>33,"ActiveWindowClientTargetKey"=>34,"TextOverlayToggleKey"=>21,"FullScreenScreenshotKey"=>FullScreenScreenshotShortcutId,"DirectXScreenshotKey"=>DirectXScreenshotShortcutId,"RegionCropScreenshotKey"=>RegionCropShortcutId,_=>i+1};
     void RegisterKeys()
     {
         if(closingMain||Disposing||IsDisposed)return;
+        recordingKeysSuppressed=NoRecording;
+        string BindingValue(string key)=>NoRecording&&(key is "StartKey" or "PauseKey" or "ScreenshotKey")?"":GetShortcut(key);
         SuspendObservedKeys();RefreshEffectiveDrawingClearShortcut();screenshot.RefreshHint(settings.ScreenshotKey);RefreshAreaToggleHint();
         recordHint.SetToolTip(record,L.T(session?.Active==true?"record.stopHint":"record.startHint")+"\n"+ShortcutHints.Global(settings.StartKey));
         if(inputs.TryGetValue("Drawing",out var draw)&&draw is SourceToggle toggle)toggle.RefreshLanguage();RefreshAreaCaptionActions();
@@ -61,7 +65,7 @@ public sealed partial class MainForm
                 string field=GlobalShortcutKeys[i];var box=(HotkeyBox)inputs[field];
                 try
                 {
-                    string value=GetShortcut(field);
+                    string value=BindingValue(field);
                     if(!string.IsNullOrWhiteSpace(value)&&!(sharePreview&&field=="MousePreviewKey"))
                     {
                         var parsed=Native.ParseKey(value);
@@ -77,7 +81,7 @@ public sealed partial class MainForm
         bool sharedRegistered=false;
         for(int i=0;i<GlobalShortcutKeys.Length;i++)
         {
-            string key=GlobalShortcutKeys[i],value=GetShortcut(key);var box=(HotkeyBox)inputs[key];
+            string key=GlobalShortcutKeys[i],value=BindingValue(key);var box=(HotkeyBox)inputs[key];
             if(string.IsNullOrWhiteSpace(value)){startupHotkeyFailures.Remove(key);box.SetRegistrationFailure(false);continue;}
             int id=BindingId(key,i);
             bool reuseRegistration=sharePreview&&key=="MousePreviewKey";

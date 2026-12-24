@@ -29,14 +29,14 @@ public sealed partial class MainForm
     void RefreshTextButton()
     {
         if(!inputs.TryGetValue("TextOverlay",out var c))return;
-        c.Enabled=!WebcamStartupOptionsLocked&&settings.CaptureTarget!="Audio"&&session?.Finalizing!=true&&(session?.Active!=true||session is ITextOverlayControl control&&control.CanSetTextOverlay);
+        c.Enabled=!NoRecording&&!WebcamStartupOptionsLocked&&settings.CaptureTarget!="Audio"&&session?.Finalizing!=true&&(session?.Active!=true||session is ITextOverlayControl control&&control.CanSetTextOverlay);
         ((SourceToggle)c).RefreshLanguage();
     }
     void ToggleTextPreview(){settings.TextOverlayShowPreview=!settings.TextOverlayShowPreview;RefreshPendingSettings();RefreshTextPreview();}
     void RefreshTextPreview()
     {
         if(closingMain||Disposing||IsDisposed)return;
-        bool show=!preview&&!editingEncoderSettings&&settings.TextOverlayEnabled&&settings.TextOverlayShowPreview&&settings.CaptureTarget is not ("Audio" or "Webcam");
+        bool show=!preview&&!editingEncoderSettings&&settings.TextOverlayEnabled&&settings.TextOverlayShowPreview&&settings.CaptureTarget is not ("NoRecording" or "Audio" or "Webcam");
         if(show&&Environment.TickCount64<textPreviewRetryAt)return;
         try
         {

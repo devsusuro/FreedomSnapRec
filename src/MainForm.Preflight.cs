@@ -18,6 +18,7 @@ public sealed partial class MainForm
     // or mutate capture settings merely to warm an encoder.
     internal Settings? PreflightSettings()
     {
+        if(NoRecording)return null;
         if((HevcHdrActive(((EncoderChoice)((ComboBox)inputs["DirectEncoder"]).SelectedItem!).Id)||settings.Vp9Hdr&&S("Codec")=="VP9"||settings.Av1Hdr&&S("Codec")=="AV1"&&((EncoderChoice)((ComboBox)inputs["DirectEncoder"]).SelectedItem!).Id is "CPU" or "AMD" or "NVIDIA")||settings.CaptureTarget=="Webcam"||TargetBusy||editingEncoderSettings||changingLanguage||!direct.Checked||EffectiveMode=="소리만")return null;
         if(WaitingForDirectGpu||FailedFfv1Device)return null;
         var copy=settings.Snapshot();copy.EncodingMode="Direct";copy.Mode=EffectiveMode;

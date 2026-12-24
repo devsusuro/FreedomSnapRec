@@ -16,9 +16,9 @@ Windows용 화면·게임 녹화 및 스크린샷 프로그램입니다. 실행 
  ■ 이 프로그램은 MS 라이브러리인 닷넷(.NET) 포함버전과 미포함 버전이 같이 릴리즈 됩니다. 닷넷 미포함 버전을 실행하기 위해서는 PC에 「Microsoft .NET 10 Desktop Runtime (x64)」 이 필요합니다.
 * 공식 다운로드 페이지 : https://dotnet.microsoft.com/en-us/download/dotnet/10.0
 
- ■ 이 프로그램은 녹화에, 알려진 코덱 프로그램인 FFmpeg를 사용합니다. (자동 다운로더 지원)
+ ■ 이 프로그램은 녹화에, 알려진 코덱 프로그램인 FFmpeg를 사용합니다.
+ 실행시 다운로드 및 경로지정이 화면을 띄워 줍니다만, 직접 다운로드 한다면 : 
 
- 만약 직접 다운로드 한다면,
  * ffmpeg 다운로드하는 곳 : 
 https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest
 

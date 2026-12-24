@@ -11,10 +11,12 @@ $entries=@(foreach($file in Get-ChildItem -LiteralPath $sourceRoot -Recurse -Fil
     $relative=$file.FullName.Substring($sourceRoot.Length+1).Replace('\','/')
     if($relative -match '(^|/)(bin|obj|\.vs|\.git|tools|Recordings|QA|dist|publication|work|Cache)(/|$)' -or $relative -eq 'licenses/FFmpeg-build-info.json'){continue}
     $top=!$relative.Contains('/')
+    if($relative -in @('DisplayRecoveryReviewTests.cs','RecoveryUiTests.cs')){continue}
     if($top -and $relative -match '^Release\d+\w*Tests\.cs$'){continue}
     $include=$top -and ($file.Extension.ToLowerInvariant() -in @('.cs','.csproj','.sln','.ico','.manifest','.props','.targets','.ps1','.resx') -or $relative -in $documents -or $relative -in @('.gitignore','FreedomSnapRec.example.ini','FreedomSnapRec2(Multi run example).bat'))
     $include=$include -or ($relative.StartsWith('native/') -and ($file.Extension.ToLowerInvariant() -in @('.cpp','.c','.h','.hpp','.def','.ps1','.md','.txt','.rc','.asm','.s') -or $file.Name -in @('Makefile','makefile') -or ($relative -in @($native | ForEach-Object {"native/$_"}))))
     $include=$include -or $relative.StartsWith('native/vendor/')
+    $include=$include -or $relative -eq 'Icon/FreedomSnapRec.ico'
     $include=$include -or ($relative.StartsWith('Languages/') -and $file.Extension.ToLowerInvariant() -in @('.md','.txt','.xml','.png','.jpg','.jpeg','.gif','.svg','.webp'))
     $include=$include -or ($relative.StartsWith('Themes/') -and $file.Extension -eq '.ini')
     $include=$include -or ($relative.StartsWith('licenses/') -and $file.Extension.ToLowerInvariant() -in @('.txt','.md'))

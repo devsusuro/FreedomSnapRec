@@ -50,7 +50,7 @@ public sealed partial class MainForm
             advancedEncodingButton!.Location=new Point(Math.Max(direct.Right+16,Math.Min(preferred,encodingOptionsPanel.ClientSize.Width-advancedEncodingButton.Width-2)),0);
             // The permanently reserved software-encoder row is the empty space
             // directly below the Direct encoder dropdown in audio-only mode.
-            bool audioOnly=settings.CaptureTarget=="Audio";
+            bool audioOnly=NoRecording||settings.CaptureTarget=="Audio";
             var noticeParent=audioOnly?softwareChoiceSlot!:encodingOptionsPanel;
             if(audioModeNotice.Parent!=noticeParent)noticeParent.Controls.Add(audioModeNotice);
             audioModeNotice.Dock=audioOnly?DockStyle.Fill:DockStyle.None;

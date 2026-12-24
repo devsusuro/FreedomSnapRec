@@ -9,7 +9,7 @@ public sealed partial class MainForm
     Task PendingSettingsWebcamRelease(string deviceId)=>webcamLive.PendingRelease(deviceId);
     void ReleaseUnusedRecordingWebcam()
     {
-        if(editingEncoderSettings||!settings.WebcamShowPreview||!B("Webcam")||settings.CaptureTarget=="Audio")
+        if(editingEncoderSettings||!settings.WebcamShowPreview||!B("Webcam")||NoRecording||settings.CaptureTarget=="Audio")
             webcamLive.Suspend(wait:false);
     }
     void InitializeWebcamLivePreview()
@@ -62,7 +62,7 @@ public sealed partial class MainForm
             previewCheckWhenIdle=false;
             DetectWebcam();
         }
-        bool enabled=settings.CaptureTarget!="Audio"&&((CheckBox)inputs["Webcam"]).Checked;
+        bool enabled=!NoRecording&&settings.CaptureTarget!="Audio"&&((CheckBox)inputs["Webcam"]).Checked;
         webcamPreviewHotkeyWanted=enabled;var hotkeyState=(enabled,settings.WebcamPreviewKey);
         if(!preview&&hotkeyState!=webcamHotkeyState){webcamHotkeyState=hotkeyState;RegisterKeys();}
         if(!enabled||!settings.WebcamShowPreview){webcamLive.HidePreview(recording);webcamLiveError="";return;}

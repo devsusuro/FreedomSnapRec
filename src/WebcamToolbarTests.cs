@@ -27,7 +27,7 @@ internal static class WebcamToolbarTests
             using var form=new MainForm(settings,preview:true);
             form.Show();Application.DoEvents();
             var inputs=Field<Dictionary<string,Control>>(form,"inputs");
-            if(form.Text!=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.0.2"))throw new Exception("Window title: "+form.Text);
+            if(form.Text!=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.0.3"))throw new Exception("Window title: "+form.Text);
             var bar=Field<FlowLayoutPanel>(form,"controls");
             void Release(MouseButtons button,int x,int y)=>typeof(Control).GetMethod("OnMouseUp",Flags)!
                 .Invoke(bar,new object[]{new MouseEventArgs(button,1,x,y,0)});

@@ -1,10 +1,10 @@
 ﻿namespace FreedomSnapRec;
 public sealed partial class MainForm
 {
-    internal static string[] TargetShortcutKeys=>["SelectAreaKey","RectangleAreaKey","DisplayMenuKey","WindowMenuKey","AudioMp3Key","SystemAudioToggleKey","MicrophoneToggleKey","WebcamToggleKey","CursorToggleKey","AudioM4aKey","WebcamOnlyKey","TextOverlayToggleKey","DrawingToggleKey","AudioOpusKey","AudioWavKey","WindowClientMenuKey","FpsDisplayKey","GameWindowMenuKey","PointerDisplayKey","ActiveWindowTargetKey","ActiveWindowClientTargetKey"];
+    internal static string[] TargetShortcutKeys=>["SelectAreaKey","RectangleAreaKey","DisplayMenuKey","WindowMenuKey","AudioMp3Key","SystemAudioToggleKey","MicrophoneToggleKey","WebcamToggleKey","CursorToggleKey","AudioM4aKey","WebcamOnlyKey","TextOverlayToggleKey","DrawingToggleKey","AudioOpusKey","AudioWavKey","WindowClientMenuKey","FpsDisplayKey","GameWindowMenuKey","PointerDisplayKey","ActiveWindowTargetKey","ActiveWindowClientTargetKey","NoRecordingKey"];
     internal static string[] LocalTargetShortcutKeys=>Settings.LocalTargetKeyFields;
-    static string[] TargetLabelKeys=>["hotkeys.selectArea","targetKeys.rectangle","targetKeys.display","targetKeys.window","targetKeys.mp3","targetKeys.system","targetKeys.microphone","targetKeys.webcam","targetKeys.cursor","targetKeys.m4a","targetKeys.webcamOnly","targetKeys.text","targetKeys.drawing","targetKeys.opus","targetKeys.wav","targetKeys.windowClient","targetKeys.fps","targetKeys.gameWindow","targetKeys.pointerDisplay","targetKeys.activeWindow","targetKeys.activeWindowClient"];
-    static readonly int[] TargetShortcutDisplayOrder=[0,1,2,3,15,18,19,20,17,10,4,9,13,14,5,6,7,8,11,12,16];
+    static string[] TargetLabelKeys=>["hotkeys.selectArea","targetKeys.rectangle","targetKeys.display","targetKeys.window","targetKeys.mp3","targetKeys.system","targetKeys.microphone","targetKeys.webcam","targetKeys.cursor","targetKeys.m4a","targetKeys.webcamOnly","targetKeys.text","targetKeys.drawing","targetKeys.opus","targetKeys.wav","targetKeys.windowClient","targetKeys.fps","targetKeys.gameWindow","targetKeys.pointerDisplay","targetKeys.activeWindow","targetKeys.activeWindowClient","targetKeys.noRecording"];
+    static readonly int[] TargetShortcutDisplayOrder=[21,0,1,2,3,15,18,19,20,17,10,4,9,13,14,5,6,7,8,11,12,16];
     Button targetShortcutButton=null!;
     Form? shortcutDialog;
     internal const int TargetShortcutDefaultHeight=940;

@@ -106,6 +106,8 @@ static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         if(args.Length>1&&args[0]=="--hotkey-notice-test")Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.EnableVisualStyles();
+#if SNAPREC_RELEASE_TESTS
+#endif
         if(args.Length>1&&args[0]=="--capture-naming-test"){CaptureNamingTests.Run(Path.GetFullPath(args[1]));return;}
         if(args.Length>1&&args[0]=="--notice-dx-test"){RunScreenshotUiTest(()=>NoticeAndDxTests.Run(Path.GetFullPath(args[1])));return;}
         if(args.Length==3&&args[0]=="--game-fps-live-check"){GameFpsLiveCheck.Run(int.Parse(args[1]),Path.GetFullPath(args[2]));return;}
@@ -281,6 +283,8 @@ static class Program
             if(args.Length>1 && args[0]=="--faststart-test") {FastStartTests.Run(Path.GetFullPath(args[1]));return;}
 #if SNAPREC_RELEASE_TESTS
             if(args.Length>1 && args[0]=="--release09-test") {Release09Tests.Run(Path.GetFullPath(args[1]));return;}
+#endif
+#if SNAPREC_RELEASE_TESTS
 #endif
             if(args.Length>1 && args[0]=="--recovery-test") {Task.Run(()=>RecoveryTests.Run(Path.GetFullPath(args[1]))).GetAwaiter().GetResult();return;}
             if(args.Length>1 && args[0]=="--recovery-crash-child") {RecoveryTests.CrashChild(Path.GetFullPath(args[1]));return;}

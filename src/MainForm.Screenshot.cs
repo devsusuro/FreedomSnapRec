@@ -41,6 +41,7 @@ public sealed partial class MainForm
     }
     void RequestScreenshot()
     {
+        if(NoRecording)return;
         if(settings.CaptureTarget=="GameWindow"){RequestDirectXScreenshot(!settings.GameWindowAutoDetect);return;}
         if(settings.CaptureTarget=="Webcam")return;
         if(capturingScreenshot||!CanInvokeGlobalShortcut(4)||session?.Finalizing==true)return;
@@ -130,7 +131,7 @@ public sealed partial class MainForm
     }
     void RefreshScreenshotButton()
     {
-        screenshot.Enabled=!capturingScreenshot&&session?.Finalizing!=true&&settings.CaptureTarget is not ("Audio" or "Webcam");RefreshAreaCaptionActions();
+        screenshot.Enabled=!NoRecording&&!capturingScreenshot&&session?.Finalizing!=true&&settings.CaptureTarget is not ("Audio" or "Webcam");RefreshAreaCaptionActions();
         languageSelector.Enabled=!capturingScreenshot&&session?.Active!=true&&session?.Finalizing!=true;
         screenshot.RefreshHint(settings.ScreenshotKey);
     }

@@ -18,17 +18,17 @@
 
     <PlatformTarget>x64</PlatformTarget>
 
-    <ApplicationIcon>FreedomSnapRec.ico</ApplicationIcon>
+    <ApplicationIcon>Icon/FreedomSnapRec.ico</ApplicationIcon>
     <AssemblyName>FreedomSnapRec</AssemblyName>
     <RootNamespace>FreedomSnapRec</RootNamespace>
 
     <Product>FreedomSnapRec</Product>
 
     <Title>FreedomSnapRec</Title>
-    <Version>0.19.119</Version>
-    <AssemblyVersion>0.19.119.0</AssemblyVersion>
-    <FileVersion>0.19.119.0</FileVersion>
-    <InformationalVersion>0.19.119</InformationalVersion>
+    <Version>0.19.125</Version>
+    <AssemblyVersion>0.19.125.0</AssemblyVersion>
+    <FileVersion>0.19.125.0</FileVersion>
+    <InformationalVersion>0.19.125</InformationalVersion>
 
   </PropertyGroup>
 
@@ -39,8 +39,8 @@
 
     <Content Include="licenses\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 
-    <EmbeddedResource Include="FreedomSnapRec.ico" LogicalName="FreedomSnapRec.ApplicationIcon" />
-    <Content Include="FreedomSnapRec.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Icon/FreedomSnapRec.ico" LogicalName="FreedomSnapRec.ApplicationIcon" />
+    <Content Include="Icon/FreedomSnapRec.ico" TargetPath="Icon/FreedomSnapRec.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 
     <EmbeddedResource Include="Languages\ko-KR\ui.xml" LogicalName="FreedomSnapRec.DefaultLanguage" />
 
@@ -71,7 +71,7 @@
     <DefineConstants Condition="'$(IncludeReleaseTests)' == 'true'">$(DefineConstants);SNAPREC_RELEASE_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(IncludeReleaseTests)' != 'true'">
-    <Compile Remove="Release*Tests.cs" />
+    <Compile Remove="Release*Tests.cs;DisplayRecoveryReviewTests.cs;RecoveryUiTests.cs" />
   </ItemGroup>
 
   <!-- User documents are installed once. Existing output/publish files belong to the user. -->

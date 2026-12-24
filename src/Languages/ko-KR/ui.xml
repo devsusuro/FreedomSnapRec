@@ -129,6 +129,7 @@
   <text id="ui.124">MP3 22050/24000Hz에서는 최대 160kbps를 선택하세요. 192kbps는 32000Hz 이상을 사용하세요.</text>
   <text id="ui.125">소리 입력을 하나 이상 선택하세요.</text>
   <text id="ui.126">선택한 디스플레이가 연결되어 있지 않습니다.</text>
+  <text id="screenshot.reselectArea">스크린샷을 저장하지 않았습니다. 녹화 대상 메뉴에서 한 모니터 안에 사각형 영역을 다시 지정하세요.</text>
   <text id="ui.127">초기 버전의 녹화 영역은 하나의 모니터 안에 있어야 합니다.</text>
   <text id="ui.128">영상 너비와 높이는 짝수로 지정하세요.</text>
   <text id="ui.129">
@@ -206,6 +207,9 @@
   <text id="encoder.intel">Intel QSV (GPU) - (테스트되지 않음)</text>
   <text id="toggle.on">켬 — 클릭하면 끕니다.</text>
   <text id="toggle.off">끔 — 클릭하면 켭니다.</text>
+  <text id="target.noRecording">녹화 안함(스크린샷, 마우스효과 전용)</text>
+  <text id="targetKeys.noRecording">녹화 안함 단축키</text>
+  <text id="target.noRecordingNotice">녹화안함(스크린샷, 마우스효과 전용)</text>
   <text id="target.select">녹화할 영역 선택</text>
   <text id="target.rectangle">기존 사각형 영역</text>
   <text id="target.display">모니터 전체</text>
@@ -526,7 +530,7 @@
   <text id="hotkeys.selectAreaSummary">F1은 프로그램 활성화 시에만 작동합니다. 이 항목은 다른 프로그램 사용 중에도 작동하는 별도 전역 단축키이며 기본값은 없음입니다.</text>
   <text id="audioOnly.autoSpeaker">소리만 녹음이 선택되어, 컴퓨터 소리 녹음을 켰습니다.</text>
   <text id="targetKeys.button">'녹화 대상' 단축키 설정</text>
-  <text id="targetKeys.summary">왼쪽은 프로그램 활성화 시에만 작동하며 기본값은 F1~F9입니다. 오른쪽은 다른 프로그램 사용 중에도 작동하며 기본값은 없음입니다. 변경 즉시 적용하며, INI에는 프로그램 종료 또는 변경된 설정 저장 시 기록합니다. 겹치는 기존 단축키는 해제한 뒤 알려줍니다.</text>
+  <text id="targetKeys.summary">왼쪽은 프로그램이 활성화된 동안만, 오른쪽은 다른 프로그램을 사용할 때도 작동합니다. ‘녹화 안함’의 두 단축키는 기본값이 없습니다. 변경 사항은 즉시 적용되며 설정 저장 또는 정상 종료 시 INI에 기록됩니다. 중복된 키는 기존 지정이 유지됩니다.</text>
   <text id="targetKeys.rectangle">기존 사각형 영역 선택 단축키</text>
   <text id="targetKeys.display">모니터 전체 선택 단축키</text>
   <text id="targetKeys.window">특정 창 (프레임 포함) 선택 단축키</text>

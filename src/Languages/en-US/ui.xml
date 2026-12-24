@@ -131,6 +131,7 @@ You can also copy the program folder to run multiple instances.</text>
   <text id="ui.124">MP3 at 22050/24000 Hz supports up to 160 kbps. Use at least 32000 Hz for 192 kbps.</text>
   <text id="ui.125">Select at least one audio source.</text>
   <text id="ui.126">The selected display is disconnected.</text>
+  <text id="screenshot.reselectArea">Screenshot not saved. Use the recording target menu to select a rectangle within one monitor.</text>
   <text id="ui.127">The recording area must fit within a single monitor.</text>
   <text id="ui.128">Video width and height must be even numbers.</text>
   <text id="ui.129">
@@ -208,6 +209,9 @@ Frames skipped due to encoding backpressure: {0}</text>
   <text id="encoder.intel">Intel QSV (GPU) - (Untested)</text>
   <text id="toggle.on">On — click to turn off.</text>
   <text id="toggle.off">Off — click to turn on.</text>
+  <text id="target.noRecording">No recording (screenshots and mouse effects only)</text>
+  <text id="targetKeys.noRecording">No recording shortcut</text>
+  <text id="target.noRecordingNotice">No recording</text>
   <text id="target.select">Select recording area</text>
   <text id="target.rectangle">Existing rectangle area</text>
   <text id="target.display">Entire monitor</text>
@@ -528,7 +532,7 @@ Click Save to apply your changes.</text>
   <text id="hotkeys.selectAreaSummary">F1 works only while the program is active. This separate global shortcut also works while another program is active. Its default is None.</text>
   <text id="audioOnly.autoSpeaker">Audio-only recording selected. Computer audio was turned on.</text>
   <text id="targetKeys.button">'Recording target' shortcuts</text>
-  <text id="targetKeys.summary">Local shortcuts work only while the program is active; global shortcuts also work while using another program. Changes apply immediately and are written to the INI on normal exit or explicit settings save. Conflicting shortcuts are cleared and reported.</text>
+  <text id="targetKeys.summary">Local shortcuts work only while this app is active. Global shortcuts also work in other apps. Both No recording shortcuts are unassigned by default. Changes apply immediately and are saved on request or normal exit. Existing assignments take priority.</text>
   <text id="targetKeys.rectangle">Select existing rectangle shortcut</text>
   <text id="targetKeys.display">Entire monitor selection shortcut</text>
   <text id="targetKeys.window">Select specific window (with frame) shortcut</text>

@@ -12,7 +12,7 @@ public sealed partial class MainForm
     void QueueAdvancedOptionWarmup()
     {
         if(!advancedWarmupReady||IsDisposed||Disposing)return;
-        if(settings.CaptureTarget is "Audio" or "Webcam"||EffectiveMode=="소리만")
+        if(NoRecording||settings.CaptureTarget is "Audio" or "Webcam"||EffectiveMode=="소리만")
         {
             advancedWarmupTarget=null;
             pendingAdvancedChecks.Clear();
@@ -66,8 +66,8 @@ public sealed partial class MainForm
     void RefreshAdvancedEncodingButton()
     {
         if(advancedEncodingButton is null)return;
-        bool video=settings.CaptureTarget is not ("Audio" or "Webcam");
-        advancedEncodingButton.Visible=settings.CaptureTarget!="Webcam";audioModeNotice.Visible=!video;
+        bool video=settings.CaptureTarget is not ("NoRecording" or "Audio" or "Webcam");
+        advancedEncodingButton.Visible=!NoRecording&&settings.CaptureTarget!="Webcam";audioModeNotice.Visible=!video;
         advancedEncodingButton.Enabled=!TargetBusy&&video&&S("Codec") is "H264" or "HEVC" or "AV1" or "FFV1" or "VP9" or "UtVideo";
         advancedEncodingButton.Text=L.T("advanced.button");
         advancedEncodingButton.Width=Math.Max(120,TextRenderer.MeasureText(advancedEncodingButton.Text,advancedEncodingButton.Font).Width+20);

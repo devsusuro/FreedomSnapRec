@@ -13,7 +13,7 @@ public sealed partial class MainForm
             if(avi&&!aviFixedFpsForced){settings.FixedFpsBeforeAvi=check.Checked;aviFixedFpsForced=true;}
             if(!avi&&aviFixedFpsForced){aviFixedFpsForced=false;check.Checked=settings.FixedFpsBeforeAvi;}
             if(avi)check.Checked=true;else settings.FixedFpsBeforeAvi=check.Checked;
-            check.Enabled=!avi&&session?.Active!=true&&session?.Finalizing!=true&&settings.CaptureTarget!="Webcam";
+            check.Enabled=!NoRecording&&!avi&&session?.Active!=true&&session?.Finalizing!=true&&settings.CaptureTarget!="Webcam";
         }
         finally{updatingAviFixedFps=false;}
     }

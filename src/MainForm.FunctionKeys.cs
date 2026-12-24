@@ -190,7 +190,8 @@ public sealed partial class MainForm
     bool InvokeGlobalTargetAction(int action)=>!GlobalShortcutsBlocked&&InvokeTargetActionCore(action);
     bool InvokeTargetActionCore(int action)
     {
-        if(action is <0 or >20)return false;
+        if(action is <0 or >21)return false;
+        if(action==21){if(!TargetBusy){targetMenu.Close();Try(SelectNoRecording);}return true;}
         if(action>=18){if(!TargetBusy){targetMenu.Close();Try(()=>SelectDynamicTarget(action==18?"PointerDisplay":action==19?"ActiveWindow":"ActiveWindowClient"));}return true;}
         if(action==17){if(!TargetBusy){targetMenu.Close();Try(SelectAutomaticGame);}return true;}
         if(action==16){CycleFpsDisplay();return true;}

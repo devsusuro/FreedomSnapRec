@@ -26,7 +26,7 @@ internal static class AdvancedOptionWarmup
     internal static Queue<Work> Build(Settings current,IEnumerable<GpuInventory.Adapter> cards,
         IEnumerable<Ffv1VulkanDevices.Device> devices,Func<Ffv1VulkanDevices.Device,Task<bool>> checkVulkanDevice)
     {
-        if(current.CaptureTarget is "Audio" or "Webcam"||current.Mode=="소리만")return new();
+        if(current.CaptureTarget is "NoRecording" or "Audio" or "Webcam"||current.Mode=="소리만")return new();
         if(current.Codec=="FFV1")return new(VulkanChecks(current,devices,checkVulkanDevice));
         var priority=Identify(current);
         var alternates=OtherEncoders(current,cards).Where(probe=>
@@ -107,7 +107,7 @@ internal static class AdvancedOptionWarmup
 
     internal static IEnumerable<Func<Task>> Current(Settings s)
     {
-        if(s.CaptureTarget is "Audio" or "Webcam"||s.Mode=="소리만"||HdrRecordingOptions.Enabled(s))yield break;
+        if(s.CaptureTarget is "NoRecording" or "Audio" or "Webcam"||s.Mode=="소리만"||HdrRecordingOptions.Enabled(s))yield break;
         switch(s.Codec)
         {
             case "H264":

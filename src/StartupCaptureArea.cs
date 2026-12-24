@@ -20,7 +20,7 @@ internal static class StartupCaptureArea
     {
         var restored=Fit(settings.CaptureTarget=="Rectangle"?settings.Area:settings.RectangleArea??new Rectangle(100,150,600,448),monitors);
         if(settings.CaptureTarget=="Rectangle"){settings.Area=restored;settings.RectangleArea=restored;}
-        else if(settings.RectangleArea.HasValue)settings.RectangleArea=restored;
+        else if(settings.CaptureTarget!="NoRecording"&&settings.RectangleArea.HasValue)settings.RectangleArea=restored;
         return restored;
     }
 }

@@ -11,6 +11,7 @@ public sealed partial class MainForm
         string key=settings.DrawingClearKey;
         effectiveDrawingClearShortcut=string.IsNullOrWhiteSpace(key)||EncoderSettingsForm.IsDrawingHistoryKey(key)||ShortcutConflicts(SnapshotShortcuts(settings),"DrawingClearKey",key).Any()?"":key;
     }
+    internal bool SupportsDrawing=>settings.CaptureTarget is not ("NoRecording" or "Audio" or "Webcam");
     void InitializeDrawingButton()
     {
         settings.Drawing.SetEnabled(settings.DrawingEnabled);drawingController=new(this,settings.Drawing,area);drawingController.InputStateChanged=()=>{RefreshDrawingEscape();RefreshAreaDrawingHint();};
@@ -26,13 +27,13 @@ public sealed partial class MainForm
             RefreshPendingSettings();
             UpdateDrawing();
         };
-        drawingTimer.Tick+=(_,_)=>UpdateDrawing();if(!preview)Shown+=(_,_)=>drawingTimer.Start();
+        drawingTimer.Tick+=(_,_)=>{if(SupportsDrawing)UpdateDrawing();};if(!preview)Shown+=(_,_)=>drawingTimer.Start();
         Disposed+=(_,_)=>{drawingTimer.Dispose();drawingController.Dispose();};
     }
     void RefreshAreaDrawingHint(){area.DrawingMode=!drawingFailed&&drawingController?.CanEscape==true;area.RefreshVisual();}
     void RefreshDrawingButton()
     {
-        if(!inputs.TryGetValue("Drawing",out var button))return;button.Enabled=settings.CaptureTarget is not ("Audio" or "Webcam")&&session?.Finalizing!=true;
+        if(!inputs.TryGetValue("Drawing",out var button))return;button.Enabled=SupportsDrawing&&session?.Finalizing!=true;
     }
     void RefreshAreaCaptionActions(){if(area is null)return;area.PauseGlobalKey=settings.PauseKey;area.RecordGlobalKey=settings.StartKey;area.ScreenshotGlobalKey=settings.ScreenshotKey;area.DrawingGlobalKey=settings.DrawingToggleKey;inputs.TryGetValue("Drawing",out var drawing);area.UpdateCaptionActions(!recoveryDialogOpen&&record.Enabled,session?.Active==true,screenshot.Enabled,drawing?.Enabled==true,(drawing as SourceToggle)?.Checked==true,session?.Paused==true);}
     [System.Runtime.InteropServices.DllImport("dwmapi.dll",EntryPoint="DwmFlush")]static extern int FlushDrawingComposition();
@@ -48,7 +49,7 @@ public sealed partial class MainForm
         RefreshAreaCaptionActions();
         if(drawingController is null||IsDisposed||drawingFailed)return;
         bool hasTarget=TryRecordingOverlayPreviewBounds(out Rectangle canvas,out Rectangle visible);
-        bool show=!preview&&hasTarget&&settings.CaptureTarget is not ("Audio" or "Webcam");
+        bool show=!preview&&hasTarget&&SupportsDrawing;
         bool interactive=!selectingRecordingArea&&activePicker is null;
         try{drawingController.UpdateClipped(canvas,visible,show,interactive);RefreshDrawingEscape();RefreshAreaDrawingHint();}
         catch(Exception error){drawingFailed=true;drawingController.UpdateClipped(canvas,visible,false);RefreshAreaDrawingHint();SetStatus(error.Message,showDialog:false,passive:true);}

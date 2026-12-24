@@ -58,13 +58,13 @@ public sealed partial class MainForm
         {
             var toggle=(SourceToggle)inputs[key];
             bool available=session is IAudioInputControl audio&&audio.CanSetAudioInput(key=="Microphone");
-            toggle.Enabled=!WebcamStartupOptionsLocked&&!saving&&(!active||available);
+            toggle.Enabled=!NoRecording&&!WebcamStartupOptionsLocked&&!saving&&(!active||available);
             toggle.DetailHint=active?L.T(available?"audio.toggleLiveHint":"audio.toggleUnavailable"):null;
             toggle.RefreshLanguage();
         }
         var cursorToggle=(SourceToggle)inputs["Cursor"];
         bool cursorAvailable=session is ICursorCaptureControl cursor&&cursor.CanSetCursorCapture;
-        cursorToggle.Enabled=!saving&&settings.CaptureTarget is not ("Audio" or "Webcam")&&(!active||cursorAvailable&&changingCursorSession!=session);
+        cursorToggle.Enabled=!saving&&settings.CaptureTarget is not ("NoRecording" or "Audio" or "Webcam")&&(!active||cursorAvailable&&changingCursorSession!=session);
         cursorToggle.DetailHint=active?L.T(cursorAvailable?"cursor.liveHint":"cursor.unavailable"):null;
         if(settings.CaptureApi=="DesktopDuplication"&&settings.CaptureTarget is not ("Window" or "GameWindow" or "Audio" or "Webcam"))
             cursorToggle.DetailHint=string.IsNullOrEmpty(cursorToggle.DetailHint)?L.T("cursor.dxgiEmbedded"):

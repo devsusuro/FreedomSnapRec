@@ -1,6 +1,7 @@
 namespace FreedomSnapRec;
 public sealed partial class MainForm
 {
+    bool ffv1DiscoveryDeferred;
     Task<Ffv1VulkanDevices.Device[]>? ffv1GpuDiscovery;
     readonly HashSet<string> unavailableFfv1Devices=new();
     readonly HashSet<string> checkedFfv1Devices=new();
@@ -73,6 +74,13 @@ public sealed partial class MainForm
     {
         try
         {
+            if(!force&&NoRecording&&ffv1GpuDiscovery is null)
+            {
+                ffv1DiscoveryDeferred=true;
+                return;
+            }
+            // Clear before refreshing choices, which can re-enter UpdateEncoderChoice.
+            ffv1DiscoveryDeferred=false;
             var discovery=Ffv1VulkanDevices.Discover(settings,force);
             if(discovery==ffv1GpuDiscovery)return;
             ffv1GpuDiscovery=discovery;

@@ -48,7 +48,7 @@ internal sealed record RecordingPreset(string Name,Dictionary<string,string> Val
             if(parsed is null||parsed is string text&&text.Length>8192||parsed is int number&&(number < minimum||number>1000000))throw new InvalidDataException(L.T("recPresets.invalid"));
             field.SetValue(copy,parsed);
         }
-        if(copy.RecordingTargetPolicy is not ("" or "PointerDisplay" or "ActiveWindow" or "ActiveWindowClient")||copy.CaptureTarget is not ("Rectangle" or "Display" or "Window" or "GameWindow" or "Audio" or "Webcam")||!ContainerCodecPolicy.Formats.Contains(copy.Container)||
+        if(copy.RecordingTargetPolicy is not ("" or "PointerDisplay" or "ActiveWindow" or "ActiveWindowClient")||(copy.CaptureTarget=="NoRecording"&&copy.RecordingTargetPolicy.Length>0)||copy.CaptureTarget is not ("NoRecording" or "Rectangle" or "Display" or "Window" or "GameWindow" or "Audio" or "Webcam")||!ContainerCodecPolicy.Formats.Contains(copy.Container)||
             !new[]{"H264","HEVC","VP9","AV1","FFV1","UtVideo","MPEG4"}.Contains(copy.Codec)||copy.Fps is <1 or >240||copy.Quality is <0 or >100||
             copy.KeyframeInterval is <0 or >100000||copy.KeyframeUnit is not ("Seconds" or "Frames")||copy.EncodingMode is not ("Direct" or "Automatic")||
             copy.FpsDisplayMode is <0 or >2||copy.RecordingDelaySeconds is <0 or >15||HdrOutputOptions.Timing(copy.Hdr10PlusTiming)!=copy.Hdr10PlusTiming||
