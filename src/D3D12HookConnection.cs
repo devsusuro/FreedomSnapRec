@@ -19,6 +19,11 @@ internal sealed class D3D12HookConnection : IDisposable
     string? legacyHost,legacyLibrary;
     int legacyProcessId,legacyApi;
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Pid,long Started),bool> drawOnlyTargets=new();
+    // Set when the D3D12 hook stays active next to the older-API hook.
+    string? d3d12Library,olderApiError;Func<bool>? d3d12Ready;
+    // Programs that load d3d12.dll but were captured through an older API.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Pid,long Started),bool> olderApiTargets=new();
+    static readonly string[] OlderModules=["d3d11.dll","d3d10.dll","d3d10_1.dll","d3d9.dll","d3d8.dll","ddraw.dll"];
     bool disposed;
     DirectDrawFreshFrames? drawFrames;LegacyFreshFrames? legacyFrames;bool retainDrawProducer;
     internal string? DirectDrawProof{get;private set;}
@@ -181,6 +186,7 @@ internal sealed class D3D12HookConnection : IDisposable
         var handle=OpenProcess(ProcessAccess,false,pid);
         var connection=new D3D12HookConnection(handle,request,window){legacyProcessId=pid};
         if(!hdr){connection.drawFrames=new(window,pid,previousProducer.Sequence,previousDrawPublished);connection.legacyFrames=new(window,pid);}
+        (int Pid,long Started)? knownOlder=null;
         try
         {
             if(handle.IsInvalid)throw new Win32Exception();
@@ -196,6 +202,9 @@ internal sealed class D3D12HookConnection : IDisposable
                 drawOnlyTargets[targetKey]=modules.Contains("ddraw.dll")&&!modules.Overlaps(new[]{"d3d8.dll","d3d9.dll","d3d10.dll","d3d10_1.dll","d3d11.dll","d3d12.dll"});
             connection.legacyApi=drawOnlyTargets.TryGetValue(targetKey,out bool drawOnly)&&drawOnly?7:0;
             bool d3d12=modules.Contains("d3d12.dll")||modules.Contains("D3D12Core.dll");
+            // d3d12.dll can be loaded by a program that draws with an older API.
+            bool mixed=d3d12&&modules.Overlaps(hdr?["d3d11.dll"]:OlderModules);
+            if(mixed&&!hdr&&olderApiTargets.ContainsKey(targetKey)){knownOlder=targetKey;mixed=d3d12=false;}
             if(!hdr&&!d3d12&&previousProducer.RequiresRequest)
             {
                 string arch=architecture==Amd64?"x64":"x86";
@@ -218,22 +227,37 @@ internal sealed class D3D12HookConnection : IDisposable
             else if(d3d12&&architecture==Amd64)connection.Install(target,path);
             else if(d3d12)connection.InstallD3D12x86(pid,Path.GetDirectoryName(path)!);
             else connection.InstallLegacy(pid,architecture==Amd64?"x64":"x86",Path.GetDirectoryName(path)!);
+            bool triedOlder=false;
             bool Ready()
             {
                 if(hdr)return GameHdrGameSource.Available(window,pid);
-                return connection.SdrReady(d3d12,previousProducer.RequiresRequest,previousProducer.Sequence);
+                return connection.SdrReady(d3d12,previousProducer.RequiresRequest,previousProducer.Sequence)||
+                    triedOlder&&connection.AcceptProducerFrames("older API producer in a process with d3d12.dll; fresh frame",true);
+            }
+            if(mixed)
+            {
+                var wait=Stopwatch.StartNew();int limit=Math.Min(600,GameConnectionTiming.Remaining/2);
+                while(!Ready()&&wait.ElapsedMilliseconds<limit&&WindowCapture.OwnedBy(window,pid))Thread.Sleep(20);
+                if(!Ready()&&WindowCapture.OwnedBy(window,pid))
+                {
+                    triedOlder=true;
+                    connection.InstallOlderApi(pid,architecture==Amd64?"x64":"x86",Path.GetDirectoryName(path)!,hdr,Ready);
+                }
             }
             while(!Ready())
             {
                 if(!WindowCapture.OwnedBy(window,pid)||GameConnectionTiming.Remaining<=0)
-                    throw new TimeoutException(L.T("capture.game.connectTimeout")+GameConnectionDiagnostics.Describe(pid));
+                    throw new TimeoutException(L.T("capture.game.connectTimeout")+(connection.olderApiError is { } reason?" "+reason:GameConnectionDiagnostics.Describe(pid)));
                 Thread.Sleep(20);
             }
-            if(!hdr&&!d3d12)connection.retainDrawProducer=true;
+            bool olderProducer=!hdr&&D3D12GameSource.ProducerState(window,pid).RequiresRequest;
+            if(mixed&&olderProducer)olderApiTargets[targetKey]=true;
+            if(!hdr&&(!d3d12||triedOlder&&olderProducer))connection.retainDrawProducer=true;
             return connection;
         }
         catch(Exception error)
         {
+            if(knownOlder is { } key)olderApiTargets.TryRemove(key,out _); // Try DX12 first again next time.
             connection.Dispose();
             throw new InvalidOperationException(L.T("capture.game.connectFailed",error.Message),error);
         }
@@ -256,6 +280,38 @@ internal sealed class D3D12HookConnection : IDisposable
         RequireHookFiles(legacyHost,legacyLibrary);
         using(var target=Process.GetProcessById(pid))FindModule(target,$"LegacyCaptureHook.{architecture}.dll",legacyLibrary);
         RunLegacy("start");
+    }
+
+    // Keep the D3D12 hook active so a slow DX12 program can still connect.
+    void InstallOlderApi(int pid,string architecture,string folder,bool hdr,Func<bool> ready)
+    {
+        if(legacyApi==12)d3d12Library=legacyLibrary;
+        legacyApi=hdr?HdrDx11ControlApi:0;
+        d3d12Ready=ready;
+        try{InstallLegacy(pid,architecture,folder);}
+        catch(Exception e)when(e is IOException or TimeoutException or InvalidOperationException or Win32Exception)
+        {
+            // DX12 frames may still arrive before the deadline. Report the reason only if none do.
+            Debug.WriteLine(e.Message);
+            if(e is not TimeoutException)olderApiError=e.Message;
+        }
+        finally{d3d12Ready=null;}
+    }
+
+    void StopD3D12()
+    {
+        if(stopEntry!=IntPtr.Zero)
+        {
+            var entry=stopEntry;stopEntry=IntPtr.Zero;
+            if(!process.IsInvalid)Run(entry,window);
+        }
+        else if(d3d12Library is { } library)
+        {
+            var older=(legacyLibrary,legacyApi);
+            d3d12Library=null;(legacyLibrary,legacyApi)=(library,12);
+            try{if(File.Exists(legacyHost)&&File.Exists(library))RunLegacy("stop");}
+            finally{(legacyLibrary,legacyApi)=older;}
+        }
     }
 
     static void RequireHookFiles(string hostPath,string libraryPath)
@@ -296,6 +352,7 @@ internal sealed class D3D12HookConnection : IDisposable
         while(true)
         {
             if(starting&&legacyApi!=12&&AcceptProducerFrames("DirectDraw/legacy frames received without control acknowledgement")){StopHost();return;}
+            if(starting&&d3d12Ready?.Invoke()==true){StopHost();return;}
             if(host.WaitForExit(Math.Min(20,Left())))break;
             if(Left()==0){StopHost();throw new TimeoutException(L.T("capture.game.connectTimeout")+GameConnectionDiagnostics.Describe(legacyProcessId));}
         }
@@ -433,8 +490,8 @@ internal sealed class D3D12HookConnection : IDisposable
             // Validated DirectDraw hooks stay dormant without a request. Keep
             // their last frame until the target HWND is destroyed so a movie
             // loop that stops processing control messages can reconnect safely.
-            if(!retainDrawProducer&&legacyHost is not null&&File.Exists(legacyHost)&&File.Exists(legacyLibrary))RunLegacy("stop");
-            else if(stopEntry!=IntPtr.Zero&&!process.IsInvalid)Run(stopEntry,window);
+            try{StopD3D12();}
+            finally{if(!retainDrawProducer&&legacyHost is not null&&File.Exists(legacyHost)&&File.Exists(legacyLibrary))RunLegacy("stop");}
         }
         catch(Exception e) when(e is Win32Exception or TimeoutException or IOException)
         { Debug.WriteLine(e.Message); }

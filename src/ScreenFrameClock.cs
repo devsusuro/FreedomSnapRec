@@ -36,6 +36,15 @@ internal sealed class ScreenFrameClock : WaitHandle
         return !poll;
     }
 
+    // Thread.Sleep(1) can last a whole 15.6 ms system tick and miss a 60 fps frame.
+    internal void Wait(double seconds)
+    {
+        long delay=-(long)(seconds*TimeSpan.TicksPerSecond);
+        if(!SafeWaitHandle.IsInvalid && SetWaitableTimer(SafeWaitHandle,ref delay,0,IntPtr.Zero,IntPtr.Zero,false))
+            WaitOne(20);
+        else Thread.Sleep(1);
+    }
+
     internal TimeSpan Assign(TimeSpan requested,TimeSpan received)
     {
         // A blocking read can miss entire frames. Do not backdate it across a stall.

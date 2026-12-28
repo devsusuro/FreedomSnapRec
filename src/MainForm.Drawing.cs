@@ -35,7 +35,8 @@ public sealed partial class MainForm
     {
         if(!inputs.TryGetValue("Drawing",out var button))return;button.Enabled=SupportsDrawing&&session?.Finalizing!=true;
     }
-    void RefreshAreaCaptionActions(){if(area is null)return;area.PauseGlobalKey=settings.PauseKey;area.RecordGlobalKey=settings.StartKey;area.ScreenshotGlobalKey=settings.ScreenshotKey;area.DrawingGlobalKey=settings.DrawingToggleKey;inputs.TryGetValue("Drawing",out var drawing);area.UpdateCaptionActions(!recoveryDialogOpen&&record.Enabled,session?.Active==true,screenshot.Enabled,drawing?.Enabled==true,(drawing as SourceToggle)?.Checked==true,session?.Paused==true);}
+    bool CanCloseArea=>settings.CaptureTarget=="Rectangle"&&!preparingRecording&&!TargetBusy&&!recoveryDialogOpen;
+    void RefreshAreaCaptionActions(){if(area is null)return;area.PauseGlobalKey=settings.PauseKey;area.RecordGlobalKey=settings.StartKey;area.ScreenshotGlobalKey=settings.ScreenshotKey;area.DrawingGlobalKey=settings.DrawingToggleKey;inputs.TryGetValue("Drawing",out var drawing);area.UpdateCaptionActions(!recoveryDialogOpen&&record.Enabled,session?.Active==true,screenshot.Enabled,drawing?.Enabled==true,(drawing as SourceToggle)?.Checked==true,session?.Paused==true,CanCloseArea);}
     [System.Runtime.InteropServices.DllImport("dwmapi.dll",EntryPoint="DwmFlush")]static extern int FlushDrawingComposition();
     internal void SynchronizeDrawingBeforeRecording()
     {

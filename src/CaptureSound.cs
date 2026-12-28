@@ -54,7 +54,8 @@ internal sealed class CaptureSound : IDisposable
     internal Action<string>? PlayOverride;
     internal void Prepare(string resolvedPath)
     {
-        if(disposed||string.Equals(path,resolvedPath,StringComparison.OrdinalIgnoreCase))return;
+        // Retry the same path after a failed load: the file may have been restored.
+        if(disposed||loading?.IsFaulted!=true&&string.Equals(path,resolvedPath,StringComparison.OrdinalIgnoreCase))return;
         generation++;path=resolvedPath;var old=loading;
         loading=path.Length==0?null:Task.Run(()=>new Clip(resolvedPath));
         if(old!=null)_=DisposeClipAsync(old);
@@ -62,6 +63,7 @@ internal sealed class CaptureSound : IDisposable
     static async Task DisposeClipAsync(Task<Clip> task){try{(await task.ConfigureAwait(false)).Dispose();}catch{/* Observe preload failures; report only on a requested playback. */}}
     internal async Task PlayAsync()
     {
+        if(loading?.IsFaulted==true)Prepare(path); // The file may have been restored since it failed to load.
         var pending=loading;int version=generation;string file=path;if(pending==null||disposed)return;
         Clip clip=await pending;
         if(disposed||version!=generation)return;

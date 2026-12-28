@@ -19,5 +19,3 @@ MKV/AVI encoding and exact decoded RGB restoration were verified. Playback compa
 The program stores every frame as a keyframe in Vulkan recordings. It uses FFV1 version 3 for SDR and HDR 4:4:4, and version 4 for HDR 4:2:0 and FP16 scRGB preservation.
 
 GPU can reduce CPU load without being faster. Reusing a small CPU slice count on GPU can be especially slow.
-
-File: ffv1_gpu_performance.md

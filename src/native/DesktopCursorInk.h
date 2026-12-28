@@ -226,6 +226,45 @@ struct DesktopCursorDetector {
         return result;
     }
 
+    // Opaque pixels of one color, such as the outline of an inverting cursor,
+    // also match a plain background of that color. The image is there only if
+    // the outline stands out: next to it, either the inverted inside or the
+    // untouched outside has to differ. A solid block has nothing to compare,
+    // so the matching pixels alone keep deciding there.
+    bool outlineVisible(const DesktopCursorPatch& patch,RECT clip,RECT bounds,int h) const {
+        auto black=static_cast<const DWORD*>(pixels),white=black+size_t(dibSize.cx)*h;
+        enum {Opaque,Clear,Mixed};
+        DWORD color=0;
+        auto kind=[&](int x,int y){
+            size_t i=size_t(y-bounds.top)*dibSize.cx+x-bounds.left;
+            DWORD dark=black[i]&0xffffff,light=white[i]&0xffffff;
+            return dark==light?Opaque:dark==0&&light==0xffffff?Clear:Mixed;
+        };
+        bool any=false,mixed=false,solid=true;
+        for(int y=clip.top;y<clip.bottom;++y)for(int x=clip.left;x<clip.right;++x){
+            auto k=kind(x,y);
+            if(k==Mixed)mixed=true;
+            if(k!=Opaque){solid=false;continue;}
+            DWORD rgb=black[size_t(y-bounds.top)*dibSize.cx+x-bounds.left]&0xffffff;
+            if(any&&rgb!=color)return true;
+            color=rgb;any=true;
+        }
+        if(!any||solid)return true;
+        int distinct=0,hidden=0;bool uniform=true;
+        for(int y=clip.top;y<clip.bottom;++y)for(int x=clip.left;x<clip.right;++x){
+            if(kind(x,y)!=Opaque){uniform=uniform&&patch.matches(x,y,color);continue;}
+            bool inside=!mixed,outside=false,differs=false;
+            for(int v=max(clip.top,y-1);v<min(clip.bottom,y+2);++v)for(int u=max(clip.left,x-1);u<min(clip.right,x+2);++u){
+                auto k=kind(u,v);
+                if(k==Opaque)continue;
+                (k==Clear?outside:inside)=true;
+                differs=differs||!patch.matches(u,v,color);
+            }
+            if(inside&&outside)++(differs?distinct:hidden);
+        }
+        return distinct+hidden?distinct>hidden:!uniform;
+    }
+
     template<class ReadPatch>
     DesktopCursorInk locate(RECT monitor,const CURSORINFO& cursor,ReadPatch& readPatch,bool verify){
         bool owner=!verify&&PtInRect(&monitor,cursor.ptScreenPos)!=FALSE;
@@ -266,6 +305,7 @@ struct DesktopCursorDetector {
                 if(!patch.matches(x,y,dark)){matches=false;break;}
             }
             if(!matches||(verify&&!checked))continue;
+            if(checked&&!outlineVisible(patch,clip,bounds,h))continue;
             for(int y=raster.top;y<raster.bottom;++y)for(int x=raster.left;x<raster.right;++x){
                 size_t i=size_t(y-bounds.top)*dibSize.cx+x-bounds.left;
                 if((black[i]&0xffffff)!=0||(white[i]&0xffffff)!=0xffffff){

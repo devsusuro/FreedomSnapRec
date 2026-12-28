@@ -61,6 +61,13 @@ struct CaptureResumeTime {
         qpc=timestamp;
         wgc=(timestamp/rate)*ticksPerSecond+((timestamp%rate)*ticksPerSecond+rate-1)/rate;
     }
+    // Desktop Duplication always hands out the desktop as it is at the call,
+    // even when it was last presented during the pause. Any read made after
+    // the resume is therefore current. Queued WGC frames are not.
+    bool reached()const{
+        LARGE_INTEGER now{};
+        return !qpc||(QueryPerformanceCounter(&now)&&now.QuadPart>=qpc);
+    }
 };
 
 #include "DesktopCursorInk.h"
@@ -329,8 +336,8 @@ struct Capture : DesktopCursorDetector {
     POINT pointerPosition{};
     DesktopPointerShape pointerShape;
     bool deferPointer=false,refreshPointer=false;
-    long long pointerTime=0,shapeTime=0,desktopTime=0;
-    DesktopCursorInk ink,priorInk;
+    long long pointerTime=0,shapeTime=0;
+    DesktopCursorInk ink;
     RECT embeddedCursor{},visibleCrop{};
     RECT visibleRegion()const{
         RECT r{};
@@ -357,10 +364,6 @@ struct Capture : DesktopCursorDetector {
     // No managed pointer is held between calls; all other readers do a full copy.
     void invalidateBacking(){for(auto& entry:backing)entry.valid=false;}
 
-    com_ptr<ID3D11Texture2D> priorDesktop;
-    long long priorDesktopTime=0;
-    bool replacedDesktop=false,priorDrawn=false;
-    HCURSOR priorAnimated=nullptr;
     unsigned pointerShapeVersion=0;
     bool reusableStage=false;
     D3D11_BOX lastCopyBox{};
@@ -395,7 +398,7 @@ struct Capture : DesktopCursorDetector {
         }
         return 0;
     }
-    ~Capture(){try{releasePending();}catch(...){}try{if(session)session.Close();}catch(...){}try{if(pool)pool.Close();}catch(...){}session=nullptr;pool=nullptr;winDevice=nullptr;duplication=nullptr;latest=nullptr;priorDesktop=nullptr;staging=nullptr;fringeStaging=nullptr;context=nullptr;device=nullptr;if(apartment)RoUninitialize();}
+    ~Capture(){try{releasePending();}catch(...){}try{if(session)session.Close();}catch(...){}try{if(pool)pool.Close();}catch(...){}session=nullptr;pool=nullptr;winDevice=nullptr;duplication=nullptr;latest=nullptr;staging=nullptr;fringeStaging=nullptr;context=nullptr;device=nullptr;if(apartment)RoUninitialize();}
     int width()const{return region.right-region.left;} int height()const{return region.bottom-region.top;}
     void setCursor(bool enabled){
         if(enabled==cursor)return;
@@ -653,23 +656,17 @@ struct Capture : DesktopCursorDetector {
             if(deferPointer&&!screenshot&&!moved&&(info.LastMouseUpdateTime.QuadPart||info.PointerShapeBufferSize))
                 return 2;
             if(!latest)return 0;
-            if(!screenshot&&!deferPointer&&info.LastMouseUpdateTime.QuadPart&&info.LastMouseUpdateTime.QuadPart<resume.qpc)return 0;
+            if(!screenshot&&!deferPointer&&info.LastMouseUpdateTime.QuadPart&&!resume.reached())return 0;
             if(!screenshot&&!cursor)return held(dest);
             const auto pointer=deferPointer?PointerSample{}:samplePointer();
             if(!screenshot&&!moved&&!drawnPointer&&!pointer.visible)return 0;
             copy(latest.get(),dest,&pointer);moved=false;return 1;
         }
-        if(!screenshot&&info.LastPresentTime.QuadPart<resume.qpc)return 0;
-        if(!screenshot&&!deferPointer){
-            // A single-output recording adopts this read only after checking
-            // its pause epoch. Keep the preceding desktop and its cursor bounds.
-            std::swap(latest,priorDesktop);priorDesktopTime=desktopTime;
-            priorInk=std::move(ink);replacedDesktop=true;
-        }
+        if(!screenshot&&!resume.reached())return 0;
         embeddedCursor={};
         cache(texture);copy(latest.get(),dest);
         embeddedCursor=embeddedPointerBounds(dest,info.LastPresentTime.QuadPart);
-        desktopTime=info.LastPresentTime.QuadPart;moved=false;return 1;
+        moved=false;return 1;
     }
     int read(unsigned char* dest,bool screenshot=false){
         if(window){if(!IsWindow(window))throw hresult_error(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));if(IsIconic(window))return held(dest);if(!screenshot&&refreshWindow())return 0;}
@@ -763,7 +760,6 @@ extern "C" __declspec(dllexport) int __cdecl rr_read(Capture* capture,unsigned c
     if(!capture||length<capture->width()*capture->height()*4)return E_INVALIDARG;
     if(capture->recordingSlot<0)capture->invalidateBacking();
     if(capture->deferPointer){capture->deferPointer=false;capture->moved=true;}
-    capture->replacedDesktop=false;capture->priorDrawn=capture->drawnPointer;capture->priorAnimated=capture->animatedImage;
     try{return capture->read(dest);}catch(...){return to_hresult();}
 }
 extern "C" __declspec(dllexport) void __cdecl rr_set_visible_crop(Capture* capture,int x,int y,int w,int h){
@@ -782,23 +778,19 @@ struct DesktopPointerInfo {
 extern "C" __declspec(dllexport) int __cdecl rr_read_desktop_tile_timed(Capture* capture,unsigned char* dest,int length,DesktopPointerInfo* pointer,long long* shapeTime,int needPixels){
     if(!capture||!pointer||!shapeTime||length<capture->width()*capture->height()*4)return E_INVALIDARG;
     capture->invalidateBacking();
-    if(!capture->deferPointer){capture->priorDesktop=nullptr;capture->deferPointer=true;capture->moved=true;}
+    if(!capture->deferPointer){capture->deferPointer=true;capture->moved=true;}
     if(needPixels)capture->moved=true;
     try{
-        const auto previousDesktopTime=capture->desktopTime;
         int result=capture->read(dest);
         auto& shape=capture->pointerShape;
         if(!capture->moved&&capture->refreshPointer){
             if(result==0)result=2;
             capture->refreshPointer=false;
         }
-        // DXGI timestamps the desktop and mouse independently. A new desktop
-        // confirms the held mouse state even if its last change was during pause.
-        bool freshDesktop=result==1&&capture->latest&&capture->desktopTime!=previousDesktopTime&&capture->desktopTime>=capture->resume.qpc;
-        auto time=freshDesktop||capture->pointerTime>=capture->resume.qpc?capture->pointerTime:0;
-        // Keep a shape received during pause locally until this output also
-        // confirms its position or desktop. A newer shape-only update is valid.
-        bool publishShape=time!=0||freshDesktop||capture->shapeTime>=capture->resume.qpc;
+        // A read made after the resume confirms the held mouse state and shape,
+        // even if their last change was during the pause.
+        bool publishShape=capture->resume.reached();
+        auto time=publishShape?capture->pointerTime:0;
         *pointer={time,capture->pointerPosition.x,capture->pointerPosition.y,
             capture->separatePointer&&capture->pointerPositionKnown,
             (int)shape.info.Type,(int)shape.info.Width,(int)shape.info.Height,(int)shape.info.Pitch,
@@ -860,15 +852,11 @@ extern "C" __declspec(dllexport) int __cdecl rr_capture_resume(Capture* capture,
         capture->releasePending();
         capture->resume.set(timestamp);
         if(discardCached){
-            if(capture->dxgi&&!capture->deferPointer){
-                if(capture->replacedDesktop){
-                    std::swap(capture->latest,capture->priorDesktop);
-                    capture->desktopTime=capture->priorDesktopTime;capture->ink=std::move(capture->priorInk);
-                    capture->embeddedCursor=capture->ink.in(capture->visibleRegion());
-                    capture->replacedDesktop=false;
-                }
-                capture->drawnPointer=capture->priorDrawn;capture->animatedImage=capture->priorAnimated;
-            }else capture->latest=nullptr;
+            // The caller dropped the last read, so Desktop Duplication will not
+            // report that desktop again. Deliver it with the next read unless a
+            // newer one arrives. A WGC session sends its own next frame.
+            if(capture->dxgi)capture->moved=true;
+            else capture->latest=nullptr;
             capture->reusableStage=false;
         }
         return S_OK;

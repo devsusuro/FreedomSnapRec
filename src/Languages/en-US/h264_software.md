@@ -18,5 +18,3 @@ This row appears for H.264 screen recording. The selection is stored in the sett
 **When selection is enabled**
 Used for direct H.264 CPU recording.
 The selection is retained when switching encoders.
-
-File: h264_software.md

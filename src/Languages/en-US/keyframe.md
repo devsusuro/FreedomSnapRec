@@ -38,5 +38,3 @@ Vulkan is a common specification across the three GPU manufacturers (NVIDIA, AMD
 Vulkan recording stores every frame as a keyframe. Selecting Vulkan disables the interval control and preserves its value. Returning to CPU SDR makes the value available again.
 
 This file is UTF-8 Markdown (.md). After editing, reopen '?' to reload it with line breaks preserved.
-
-File: keyframe.md

@@ -3,5 +3,3 @@
 
 SVT-AV1은 low-delay 예측, lookahead 0, 시간 필터 꺼짐을 함께 사용합니다. 이 모드에서 인코더의 CRF 처리는 CQP 방식으로 달라질 수 있으므로 같은 품질 숫자라도 결과가 같지는 않습니다. rav1e는 low_latency를 사용합니다. libaom-av1은 realtime 사용 모드와 lookahead 0을 사용합니다.
 SW 인코딩에만 적용하며, Windows 자동 선택에서는 최종 AV1 변환 단계에 적용합니다. GPU 녹화 경로는 바꾸지 않습니다.
-
-파일: av1_latency.md

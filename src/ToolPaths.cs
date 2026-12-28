@@ -5,7 +5,7 @@ internal static class ToolPaths
     internal const string DefaultFolder=@".\tools\";
     static string folder=Resolve(DefaultFolder,AppContext.BaseDirectory);
     static readonly AsyncLocal<string?> operationFolder=new();
-    static string Normalize(string text,string root)
+    internal static string Normalize(string text,string root)
     {
         if(string.IsNullOrWhiteSpace(text))throw new ArgumentException(L.T("tools.invalid"));
         return Path.GetFullPath(text.Trim(),root);
@@ -14,9 +14,16 @@ internal static class ToolPaths
     {
         string path=Normalize(text,root);
         if(Directory.Exists(path))return path;
+        string? target=ShortcutTarget(path);
+        return target is not null&&Directory.Exists(target)?target:path;
+    }
+    // Reads the shortcut file only. The target is not opened, so ToolsFolderTrust can
+    // inspect it before anything touches a network location.
+    internal static string? ShortcutTarget(string path)
+    {
         string shortcut=Path.TrimEndingDirectorySeparator(path);
         if(!shortcut.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))shortcut+=".lnk";
-        if(!File.Exists(shortcut))return path;
+        if(!File.Exists(shortcut))return null;
 
         object? shell=null,link=null;
         try
@@ -24,9 +31,9 @@ internal static class ToolPaths
             shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",throwOnError:true)!);
             link=((dynamic)shell!).CreateShortcut(shortcut);
             string target=((dynamic)link).TargetPath;
-            return Directory.Exists(target)?target:path;
+            return string.IsNullOrWhiteSpace(target)?null:target;
         }
-        catch(COMException){return path;}
+        catch(COMException){return null;}
         finally
         {
             if(link is not null)Marshal.FinalReleaseComObject(link);

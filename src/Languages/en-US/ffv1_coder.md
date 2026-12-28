@@ -4,5 +4,3 @@ Selects the lossless coding method used to store image information. This is sepa
 - **Range (default table)**: uses the predefined probability table.
 - **Golomb-Rice**: an alternative lossless coding method. Speed and size depend on the content.
 Stored samples are reconstructed losslessly. Selecting Golomb-Rice in HDR uses range coding. Encoding speed and file size vary with the content.
-
-File: ffv1_coder.md

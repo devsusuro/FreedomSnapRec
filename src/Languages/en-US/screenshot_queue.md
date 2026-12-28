@@ -22,5 +22,3 @@ This is not a limit on total application memory. Capture devices, the frozen des
 
 **Unchanged behavior**
 Standard capture prepares a session for each request. Speed-priority capture reuses sessions when possible. Region, active-window and client-area screenshots share the save queue. Each request keeps the destination, format, quality and prefix selected at capture time. The shutter sound plays after saving succeeds.
-
-File: screenshot_queue.md

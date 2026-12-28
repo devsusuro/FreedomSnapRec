@@ -150,7 +150,7 @@ internal sealed class AudioCaptureSession : IDisposable
     void EnsureAudioInfo(long offset)
     {
         if(infoWritten)return;
-        new RecordingAudioInfo(OutputLayout,offset,LiveSampleRate).Write(audioPrefix+RecordingAudioInfo.Extension);
+        new RecordingAudioInfo(OutputLayout,offset,LiveSampleRate,AudioEncodingOptions.Lossless(audioSettings.AudioCodec)?audioSettings.AudioCodec:null).Write(audioPrefix+RecordingAudioInfo.Extension);
         infoWritten=true;
     }
     void OpenLive(TimeSpan start)

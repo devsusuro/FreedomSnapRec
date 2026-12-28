@@ -173,7 +173,7 @@ struct HdrCapture {
             DXGI_OUTDUPL_FRAME_INFO info{};com_ptr<IDXGIResource> resource;HRESULT hr=duplication->AcquireNextFrame(0,&info,resource.put());if(hr==DXGI_ERROR_WAIT_TIMEOUT){if(moved&&latest){copy(latest.get(),dest);moved=false;return 1;}return 0;}check_hresult(hr);int result=0;
             if(info.LastMouseUpdateTime.QuadPart)separatePointer=info.PointerPosition.Visible!=FALSE;
             if(info.PointerShapeBufferSize)cursorDetector.shapeChanged();
-            try{if(info.LastPresentTime.QuadPart!=0){if(info.LastPresentTime.QuadPart>=resume.qpc){cache(resource.as<ID3D11Texture2D>().get());copy(latest.get(),dest);observeCursor(dest,info.LastPresentTime.QuadPart);moved=false;result=1;}}else if(moved&&latest){copy(latest.get(),dest);moved=false;result=1;}}
+            try{if(info.LastPresentTime.QuadPart!=0){if(resume.reached()){cache(resource.as<ID3D11Texture2D>().get());copy(latest.get(),dest);observeCursor(dest,info.LastPresentTime.QuadPart);moved=false;result=1;}}else if(moved&&latest){copy(latest.get(),dest);moved=false;result=1;}}
             catch(...){duplication->ReleaseFrame();throw;}check_hresult(duplication->ReleaseFrame());return result;
         }
         if(window&&layout.refresh(*this,clientOnly,area,DirectXPixelFormat::R16G16B16A16Float,[](auto&){}))return 0;
@@ -220,7 +220,7 @@ extern "C" __declspec(dllexport) int __cdecl rr_hdr_read_state(HdrCapture* c,uns
 }
 extern "C" __declspec(dllexport) int __cdecl rr_hdr_capture_resume(HdrCapture* c,long long timestamp,int discardCached){
     if(!c||timestamp<0)return E_INVALIDARG;
-    try{c->resume.set(timestamp);if(discardCached){c->latest=nullptr;c->hasWindowFrame=false;}return S_OK;}catch(...){return to_hresult();}
+    try{c->resume.set(timestamp);if(discardCached){if(c->dxgi)c->moved=true;else c->latest=nullptr;c->hasWindowFrame=false;}return S_OK;}catch(...){return to_hresult();}
 }
 extern "C" __declspec(dllexport) int __cdecl rr_hdr_move(HdrCapture* c,int x,int y){if(!c||c->window)return E_INVALIDARG;long long right=(long long)x+c->width(),bottom=(long long)y+c->height();if(x<c->monitorRect.left||y<c->monitorRect.top||right>c->monitorRect.right||bottom>c->monitorRect.bottom)return E_INVALIDARG;c->area={x,y,(LONG)right,(LONG)bottom};c->moved=true;return S_OK;}
 extern "C" __declspec(dllexport) int __cdecl rr_hdr_cursor(HdrCapture* c,int enabled){if(!c)return E_INVALIDARG;if(c->dxgi)return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);try{c->session.IsCursorCaptureEnabled(enabled!=0);return S_OK;}catch(...){return to_hresult();}}

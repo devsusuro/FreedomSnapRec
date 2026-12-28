@@ -50,7 +50,7 @@ public sealed partial class MainForm
         var config=SelectedEncoderSettings();
         config.QpMode=S("QpMode");
         config.KeyframeInterval=((NumericUpDown)inputs["KeyframeInterval"]).Value;
-        config.Area=area.CaptureArea;
+        config.Area=AdvancedCheckArea(config);
         string? reason=qp?QpSearchUnavailable(config,key):AdvancedSearchUnavailable(config,key);
         if(reason is not null)
         {

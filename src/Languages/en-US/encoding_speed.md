@@ -18,5 +18,3 @@ Windows automatic mode does not use these direct GPU choices.
 AMD initialization and encoding were tested. For NVIDIA, standard H.264, HEVC and AV1 encoding was tested at P1 through P7 on the RTX 5060 Ti. Intel option routing was verified, with actual support checked on the target PC when applying settings or starting a recording.
 
 Equal numbers on different encoders do not imply equal speed or quality.
-
-File: encoding_speed.md

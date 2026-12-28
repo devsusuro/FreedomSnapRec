@@ -34,7 +34,8 @@ internal static class AutomaticOverlayEncoding
         return cache[key]=Task.Run(async()=>
         {
             using var tools=ToolPaths.Use(s);string log="";
-            foreach(bool hardware in s.Hardware?new[]{true,false}:new[]{false})
+            bool avoidHardware=AmdHevcSize.AvoidAutomaticHardware(s);if(avoidHardware)log=L.T("hevc.amdAutomaticSize",AmdHevcSize.MinWidth,AmdHevcSize.MinHeight)+"\n";
+            foreach(bool hardware in s.Hardware&&!avoidHardware?new[]{true,false}:new[]{false})
             {
                 var options=new List<string>{"-c:v",s.Codec=="HEVC"?"hevc_mf":"h264_mf","-vf","scale=in_range=full:out_range=tv:out_color_matrix=bt709","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-color_range","tv","-pix_fmt","nv12","-rate_control","quality","-quality",QualityOptions.WindowsQuality(s.Quality).ToString(),"-hw_encoding",hardware?"1":"0"};
                 H264AdvancedOptions.Apply(options,s);H265AdvancedOptions.Apply(options,s);RecordingPadding.Apply(options,s);var size=RecordingPadding.EncodedSize(s.Area.Size);

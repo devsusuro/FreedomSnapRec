@@ -15,6 +15,17 @@ internal static class EncoderPreflightTests
         Directory.CreateDirectory(directory);var results=new List<object>();
         void Check(string name,Action action){try{action();results.Add(new{name,passed=true});}catch(Exception e){results.Add(new{name,passed=false,error=e.ToString()});}File.WriteAllText(Path.Combine(directory,"encoder-preflight-results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));}
         Settings Config(string name)=>new(Path.Combine(directory,name+".ini")){EncodingMode="Direct",DirectEncoder="CPU",Mode="화면만",Area=new Rectangle(40,60,320,240),StartKey="",PauseKey="",HideKey="",ScreenshotKey="",RegionScreenshotKey="",ClientScreenshotKey=""};
+        Check("GPU inventory distinguishes replacement, removal and order from timing or a failed query",()=>
+        {
+            var a=new GpuInventory.Adapter("A",0x1002,Luid:11);
+            var b=new GpuInventory.Adapter("B",0x10DE,Luid:22,Index:1);
+            var prior=new GpuInventory.Result([a,b],1,null);
+            bool Changed(params GpuInventory.Adapter[] devices)=>GpuInventory.Changed(prior,new(devices,2,null));
+            if(Changed(a,b)||!Changed(b,a)||!Changed(a with{Luid=12},b)||!Changed()||
+                GpuInventory.Changed(prior,new([],1,"failed"))||
+                !GpuInventory.Changed(prior with{Error="failed"},prior))
+                throw new InvalidOperationException("GPU inventory change detection");
+        });
         Check("Concurrent warmup and recording share one immutable probe; no repeated completed check",()=>
         {
             int normal=0;var entered=new TaskCompletionSource();var release=new TaskCompletionSource();var settings=Config("shared");int received=0;int startingQuality=settings.Quality;
@@ -44,6 +55,48 @@ internal static class EncoderPreflightTests
         {
             var settings=Config("tool");settings.ToolsFolder=Path.Combine(directory,"tool-fixture");Directory.CreateDirectory(settings.ToolsFolder);var file=new FileInfo(Path.Combine(settings.ToolsFolder,"ffmpeg.exe"));File.WriteAllText(file.FullName,"fixture");var stamp=file.LastWriteTimeUtc;string key=EncoderPreflight.Identity(settings);
             try{file.LastWriteTimeUtc=stamp.AddSeconds(-10);if(key==EncoderPreflight.Identity(settings))throw new Exception("Tool not invalidated");}finally{file.LastWriteTimeUtc=stamp;}
+        });
+        Check("Idle polling tracks edits while REC detects changes behind an unchanged tools path",()=>
+        {
+            var s=Config("idle-tool");s.ToolsFolder=Directory.CreateDirectory(Path.Combine(directory,"idle-tools")).FullName;
+            var exe=Path.Combine(s.ToolsFolder,"ffmpeg.exe");
+            var dll=Path.Combine(s.ToolsFolder,"avcodec-99.dll");
+            File.WriteAllText(exe,"one");File.WriteAllText(dll,"one");
+            string idle=EncoderPreflight.PollKey(s);
+            int probes=0;
+            var cache=new EncoderPreflight(_=>{probes++;return Task.CompletedTask;});
+            void Resolve(int expected)
+            {
+                if(EncoderPreflight.PollKey(s)!=idle)throw new Exception("File change affected edit detection");
+                cache.Resolve(s).GetAwaiter().GetResult();
+                if(probes!=expected)throw new Exception("Unexpected probe count "+probes);
+            }
+            Resolve(1);Resolve(1);
+            File.AppendAllText(dll,"two");Resolve(2);
+            File.SetLastWriteTimeUtc(exe,File.GetLastWriteTimeUtc(exe).AddSeconds(-10));Resolve(3);
+            var changed=s.Snapshot();changed.ToolsFolder=Path.Combine(directory,"second-tools");
+            if(EncoderPreflight.PollKey(changed)==idle)throw new Exception("Folder edit missed");
+            changed=s.Snapshot();changed.Fps++;
+            if(EncoderPreflight.PollKey(changed)==idle)throw new Exception("FPS edit missed");
+        });
+        Check("Vulkan idle edits use the saved GPU key without resolving the tool or enumerating devices",()=>
+        {
+            var s=Config("idle-vulkan");s.Container="mkv";s.Codec="FFV1";s.DirectEncoder="Vulkan";
+            // Invalid on Windows so even a path lookup would fail this test.
+            s.ToolsFolder="invalid\0folder";s.Ffv1VulkanDevice="saved|1234|1";
+            s.Ffv1Slices=4;s.Ffv1GpuAsyncDepth=2;
+            string idle=EncoderPreflight.PollKey(s);
+            foreach(Action<Settings> edit in new Action<Settings>[] {
+                x=>x.Ffv1VulkanDevice="",x=>x.Ffv1VulkanDevice="saved|1234|0",x=>x.ToolsFolder="other",
+                x=>x.Ffv1GpuAsyncDepth=3,x=>x.Ffv1Slices=6,x=>x.Ffv1Crc=!x.Ffv1Crc,
+                x=>x.Fps++,x=>x.FixedFps=!x.FixedFps,x=>x.Area=new Rectangle(0,0,640,480)})
+            {
+                var copy=s.Snapshot();edit(copy);
+                if(EncoderPreflight.PollKey(copy)==idle)throw new Exception("Missed Vulkan edit");
+            }
+            s.Area=new Rectangle(-120,150,320,240);s.Microphone=!s.Microphone;
+            if(s.Ffv1VulkanDevice!="saved|1234|1"||EncoderPreflight.PollKey(s)!=idle)
+                throw new Exception("Unexpected selection change or invalidation");
         });
         Check("Automatic encoder timing follows fixed FPS and container changes",()=>
         {

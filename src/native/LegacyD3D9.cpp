@@ -6,6 +6,7 @@ struct Copy9 {
     Output output; IDirect3DDevice9* owner{};
     ComPtr<IDirect3DSurface9> staging,resolve;
     D3DFORMAT format{};
+    ULONGLONG presentedAt{};
     bool Create(IDirect3DDevice9* device,IDirect3DSurface9* source,HWND window){
         owner=device;D3DSURFACE_DESC desc{};if(FAILED(source->GetDesc(&desc)))return false;
         format=desc.Format;
@@ -34,9 +35,18 @@ void Capture9(IDirect3DDevice9* device,IDirect3DSwapChain9* swap,HWND overrideWi
     if(!window){D3DDEVICE_CREATION_PARAMETERS p{};if(FAILED(device->GetCreationParameters(&p)))return;window=p.hFocusWindow;}
     if(!Requested(window))return;
     ComPtr<IDirect3DSurface9> source;if(FAILED(swap->GetBackBuffer(0,D3DBACKBUFFER_TYPE_MONO,&source)))return;
+    // A replacement device or swap chain cannot open the mapping while the old
+    // one holds it. Invalidate the consumer so it can finalize, then release the
+    // old copy. Keep a chain that is still presenting to the same window, and
+    // allow a short hitch while another device draws to it.
+    const auto now=GetTickCount64();
+    for(auto i=copies9.begin();i!=copies9.end();)
+        if(i->first!=swap&&i->second&&i->second->output.window==window&&now-i->second->presentedAt>2000){
+            ForgetGameFps9(i->second->owner);i->second->output.Invalidate(2);i=copies9.erase(i);
+        }else ++i;
     auto& copy=copies9[swap];if(!copy){auto candidate=std::make_unique<Copy9>();
         if(!candidate->Create(device,source.Get(),window)){copies9.erase(swap);return;}copy=std::move(candidate);}
-    copy->Copy(device,source.Get());
+    copy->presentedAt=now;copy->Copy(device,source.Get());
 }
 using Present9=HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*,const RECT*,const RECT*,HWND,const RGNDATA*);
 using PresentEx9=HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*,const RECT*,const RECT*,HWND,const RGNDATA*,DWORD);

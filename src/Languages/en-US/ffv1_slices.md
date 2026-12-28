@@ -8,5 +8,3 @@ Stored samples are reconstructed losslessly regardless of slice count. CPU SDR u
 
 **Automatic with GPU(Vulkan)**
 Automatic uses the GPU encoder's partitioning, which differs from CPU. Reusing a small CPU slice count can severely limit GPU parallelism and be very slow. CPU/GPU performance differs even at the same slice count. Coder, context and CRC choices also apply to GPU.
-
-File: ffv1_slices.md

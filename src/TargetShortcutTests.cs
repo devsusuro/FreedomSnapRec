@@ -14,6 +14,61 @@ internal static class TargetShortcutTests
         Directory.CreateDirectory(directory);var results=new List<object>();
         void Check(string name,Action action){try{action();results.Add(new{name,passed=true});}catch(Exception e){results.Add(new{name,passed=false,error=e.ToString()});}finally{L.Load("ko-KR");}File.WriteAllText(Path.Combine(directory,"target-shortcut-results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));}
         Settings Config(string name,string language="ko-KR")=>new(Path.Combine(directory,name+".ini")){Language=language,StartKey="",PauseKey="",HideKey="",ScreenshotKey="",RegionScreenshotKey="",ClientScreenshotKey="",ActiveWindowScreenshotKey=""};
+        foreach(string language in new[]{"ko-KR","en-US"})Check(language+" area close and restore",()=>
+        {
+            var s=Config("close-"+language,language);
+            s.CaptureTarget="Rectangle";s.Area=new(80,100,400,240);
+            using var main=new MainForm(s,preview:true);
+            main.ShowInTaskbar=false;main.Show();Application.DoEvents();
+            var area=Field<AreaForm>(main,"area");
+            foreach(int width in new[]{400,140,80,24})
+            {
+                area.SetArea(new Rectangle(80,100,width,150));area.Show();
+                Call(main,"RefreshAreaCaptionActions");
+                var original=area.CaptureArea;
+                var close=area.CaptionClose;
+                if(!close.Visible||close.Width!=area.CaptionMove.Width||close.Right>area.ClientSize.Width||
+                    !area.CaptionActionBounds.Contains(close.Bounds)||close.AccessibleName!=L.T("target.noRecording"))
+                    throw new Exception("Close placement "+width);
+                if(width>=140&&(!area.CaptionRecord.Visible||area.CaptionMove.Right+2!=close.Left))
+                    throw new Exception("Actions hidden "+width);
+                area.CaptionMove.PerformClick();
+                if(close.Top!=area.CaptionTop+2)throw new Exception("Bar alignment");
+                foreach(string flag in new[]{"preparingRecording","recordingCompletionPending","recoveryDialogOpen"})
+                {
+                    Set(main,flag,true);Call(main,"RefreshAreaCaptionActions");
+                    if(close.Enabled)throw new Exception(flag);
+                    Set(main,flag,false);
+                }
+                area.UpdateCaptionActions(true,true,true,true,false);
+                if(close.Enabled)throw new Exception("Recording");
+                Call(main,"RefreshAreaCaptionActions");close.PerformClick();
+                if(area.Visible||s.CaptureTarget!="NoRecording"||s.RectangleArea!=original)throw new Exception("Close "+width);
+                Call(main,"UseCustomArea");
+                if(area.CaptureArea!=original)throw new Exception("Restore "+width);
+            }
+        });
+        Check("Area caption keeps drag space beside REC and releases focus on close",()=>
+        {
+            using var area=new AreaForm(new Rectangle(80,100,400,150));area.Show();
+            foreach(bool recording in new[]{false,true})
+            {
+                area.UpdateCaptionActions(true,recording,true,true,false);
+                bool label=false;
+                for(int width=120;width<=260;width++)
+                {
+                    area.SetArea(new Rectangle(80,100,width,150));
+                    if(!area.CaptionRecord.Visible||area.CaptionRecord.Width<54)continue;
+                    label=true;
+                    if(area.CaptionActionBounds.Left<AreaForm.MinimumDragWidth)throw new Exception($"Drag space {width} / {recording}");
+                }
+                if(!label)throw new Exception("REC label never shown");
+            }
+            area.UpdateCaptionActions(true,false,true,true,false);
+            int requests=0;area.NoRecordingRequested+=()=>{requests++;area.Hide();};
+            area.ActiveControl=area.CaptionClose;area.CaptionClose.PerformClick();area.Show();
+            if(requests!=1||area.ActiveControl is not null)throw new Exception("Focus remains on close");
+        });
         foreach(string language in new[]{"ko-KR","en-US"})Check(language+" title and no-recording notice",()=>
         {
             var s=Config("notice-"+language,language);
@@ -22,7 +77,7 @@ internal static class TargetShortcutTests
             main.ShowInTaskbar=false;main.Show();Application.DoEvents();
             var notice=Field<Label>(main,"audioModeNotice");
             string expected=language=="ko-KR"?"녹화안함(스크린샷, 마우스효과 전용)":"No recording";
-            if(main.Text!=L.T("main.windowTitle",Path.GetFileName(s.ConfigPath),"1.0.3")||
+            if(main.Text!=L.T("main.windowTitle",Path.GetFileName(s.ConfigPath),"1.1.0")||
                 !notice.Visible||notice.Text!=expected)throw new Exception(main.Text+" / "+notice.Text);
             var size=TextRenderer.MeasureText(notice.Text,notice.Font,Size.Empty,TextFormatFlags.SingleLine);
             if(size.Width>notice.ClientSize.Width||size.Height>notice.ClientSize.Height)
@@ -216,7 +271,7 @@ internal static class TargetShortcutTests
         });
         Check("Target shortcut defaults / old area key preserved / new keys roundtrip and distinct screenshot default",()=>
         {
-            var settings=Config("defaults");if(!MainForm.TargetShortcutKeys.SequenceEqual(new string[]{"SelectAreaKey","RectangleAreaKey","DisplayMenuKey","WindowMenuKey","AudioMp3Key","SystemAudioToggleKey","MicrophoneToggleKey","WebcamToggleKey","CursorToggleKey","AudioM4aKey","WebcamOnlyKey","TextOverlayToggleKey","DrawingToggleKey","AudioOpusKey","AudioWavKey","WindowClientMenuKey","FpsDisplayKey","GameWindowMenuKey","PointerDisplayKey","ActiveWindowTargetKey","ActiveWindowClientTargetKey","NoRecordingKey"})||MainForm.TargetShortcutKeys.Any(k=>Value(settings,k)!=""))throw new Exception("Defaults");
+            var settings=Config("defaults");if(!MainForm.TargetShortcutKeys.SequenceEqual(new string[]{"SelectAreaKey","RectangleAreaKey","DisplayMenuKey","WindowMenuKey","AudioMp3Key","SystemAudioToggleKey","MicrophoneToggleKey","WebcamToggleKey","CursorToggleKey","AudioM4aKey","WebcamOnlyKey","TextOverlayToggleKey","DrawingToggleKey","AudioOpusKey","AudioWavKey","WindowClientMenuKey","FpsDisplayKey","GameWindowMenuKey","PointerDisplayKey","ActiveWindowTargetKey","ActiveWindowClientTargetKey","NoRecordingKey","AudioFlacKey"})||MainForm.TargetShortcutKeys.Any(k=>Value(settings,k)!=""))throw new Exception("Defaults");
             settings.SelectAreaKey="Ctrl+Alt+F19";settings.DisplayMenuKey="Ctrl+Shift+F18";settings.Save();var loaded=new Settings(settings.ConfigPath);if(loaded.SelectAreaKey!=settings.SelectAreaKey||loaded.DisplayMenuKey!=settings.DisplayMenuKey||loaded.CursorToggleKey!="")throw new Exception("Roundtrip");
             var path=Path.Combine(directory,"migration.ini");File.WriteAllText(path,"[Recorder]\nDisplayMenuKey=Ctrl+Shift+F\n");if(new Settings(path).RegionScreenshotKey!="Ctrl+Shift+R")throw new Exception("Unexpected screenshot default");
         });
@@ -261,7 +316,7 @@ internal static class TargetShortcutTests
         {
             var settings=Config("registration");settings.AllowOverlappingHotkeys=false;foreach(var field in Settings.GlobalHotkeyFields)typeof(Settings).GetField(field)!.SetValue(settings,"");for(int i=0;i<MainForm.TargetShortcutKeys.Length;i++)typeof(Settings).GetField(MainForm.TargetShortcutKeys[i])!.SetValue(settings,"Ctrl+Alt+Shift+F"+(i+1));
             using var main=new MainForm(settings,preview:true);main.Show();Application.DoEvents();var ids=new List<int>();int notices=0;main.HotkeyFailureNotice=_=>notices++;main.RegisterHotkey=(h,id,m,k)=>{ids.Add(id);return false;};Set(main,"preview",false);
-            Call(main,"RegisterKeys");var inputs=Field<Dictionary<string,Control>>(main,"inputs");if(!ids.SequenceEqual(new[]{8,9,10,11,12,13,14,15,16,17,18,21,23,24,25,26,27,29,32,33,34,36})||notices!=1||MainForm.TargetShortcutKeys.Any(k=>inputs[k].BackColor.ToArgb()!=Color.FromArgb(255,158,62).ToArgb()))throw new Exception("Registration/startup display");
+            Call(main,"RegisterKeys");var inputs=Field<Dictionary<string,Control>>(main,"inputs");if(!ids.SequenceEqual(new[]{8,9,10,11,12,13,14,15,16,17,18,21,23,24,25,26,27,29,32,33,34,36,37})||notices!=1||MainForm.TargetShortcutKeys.Any(k=>inputs[k].BackColor.ToArgb()!=Color.FromArgb(255,158,62).ToArgb()))throw new Exception("Registration/startup display");
             using(var dialog=main.CreateTargetShortcutDialog()){dialog.Show();Application.DoEvents();if(MainForm.TargetShortcutKeys.Any(k=>inputs[k].BackColor.ToArgb()!=Color.FromArgb(255,158,62).ToArgb()))throw new Exception("Failure color lost");dialog.Close();}
             Call(main,"RegisterKeys");if(notices!=1)throw new Exception("Repeated startup error");main.RegisterHotkey=(h,id,m,k)=>true;Call(main,"RegisterKeys");if(MainForm.TargetShortcutKeys.Any(k=>inputs[k].BackColor.ToArgb()==Color.FromArgb(255,158,62).ToArgb()))throw new Exception("Recovered color");
             Field<List<int>>(main,"hotkeys").Clear();Set(main,"preview",true);main.Close();

@@ -12,5 +12,3 @@ FFV1 preserves the pixels produced by color conversion. Use the separate option 
 
 **Preserve FP16 scRGB values (experimental)**  
 Available on NVIDIA Vulkan GPUs that pass the verification. Skips PQ conversion and 10-bit quantization. When webcam or drawing overlays are enabled, it stores the composited FP16 RGB values.
-
-ffv1_hdr_format.md

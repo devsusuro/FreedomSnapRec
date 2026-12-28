@@ -42,9 +42,9 @@ internal sealed partial class EncoderSettingsForm
             try
             {
                 using var dialog=new FfmpegSetupForm(settings,update:true);
-                bool installed=dialog.ShowDialog(this)==DialogResult.OK;
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
                 ToolsFolder.Text=ToolPaths.Store(settings.ToolsFolder,AppContext.BaseDirectory);
-                if(installed)FfmpegUpdated?.Invoke();
+                FfmpegUpdated?.Invoke();
             }
             finally{ToolsUpdating=false;}
         };

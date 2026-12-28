@@ -34,7 +34,7 @@ internal static class HdrFfv1Options
     {
         HdrRecordingOptions.Validate(s);
         using var tools = ToolPaths.Use(s);
-        string device=Ffv1VulkanOptions.Uses(s)?Ffv1VulkanDevices.Resolve(s):"0";
+        string device=Ffv1VulkanOptions.Uses(s)?await Ffv1VulkanDevices.ResolveAsync(s).ConfigureAwait(false):"0";
         if(UsesFp16(s))
         {
             await CheckFp16(s,device).ConfigureAwait(false);

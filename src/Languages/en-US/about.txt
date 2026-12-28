@@ -7,13 +7,22 @@ Copyright (c) OGL2 (South Korea)
 
 
 --- Distribution policy ---
-The Project uses the Free Use and No Monetization Source License.
-Free personal/business use, modification and free redistribution are permitted.
-Do not sell or include it in paid bundles, monetize distribution through advertising
-or donations, or charge for installation, configuration, support or maintenance.
-Videos, audio recordings and screenshots may be sold or monetized, including on YouTube.
-This is source-available software with restrictions, not an OSI-approved open source license.
-Full terms: LICENSE.txt beside the executable. English translation: LICENSE.en.txt.
+FreedomSnapRec itself is licensed under the Free Use and No Monetization Source License.
+Individuals, businesses and organizations may use and modify the program free of charge
+and redistribute it at no cost. Business use is permitted.
+
+You may sell or monetize videos, audio, images and other works you create or edit
+with this program. You must respect third-party rights, including copyright
+in the original content.
+
+Third-party components are governed by their respective licenses.
+The FreedomSnapRec license does not restrict the rights those licenses grant.
+
+FreedomSnapRec is source-available software with restrictions on sales and monetization.
+Its license is not an OSI-approved open source license.
+
+Official terms in Korean: LICENSE.txt beside the executable
+English translation: LICENSE.en.txt
 
 --- Third-party components ---
 NAudio.Core / NAudio.Wasapi and ScreenRecorderLib: MIT
@@ -33,5 +42,3 @@ Installation and redistribution information: FFmpeg-SETUP.txt / PUBLICATION.md
 The x264 and x265 encoders in separately downloaded FFmpeg builds retain their own licenses.
 H.264/AVC and H.265/HEVC may require separate patent licenses depending on jurisdiction and use.
 The FreedomSnapRec license does not grant rights to third-party codec patents.
-
-File: about.txt

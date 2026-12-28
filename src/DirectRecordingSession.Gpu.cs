@@ -45,6 +45,7 @@ public sealed partial class DirectRecordingSession
    double nextVfrKeyframe=0;
    double frameInterval=1.0/settings.Fps;
    int submitted=0;
+   double lastChange=double.NegativeInfinity;
    bool publishWhileIdle=PublishGpuVfrWhileIdle;
    var unpublished=publishWhileIdle&&gpu.BFrames>0?new HashSet<long>():null;
    double publishAfter=0;
@@ -298,6 +299,7 @@ public sealed partial class DirectRecordingSession
       }
       if(fixedRate){while(nextFrame<slot){Emit(TimeSpan.FromSeconds(nextFrame/(double)settings.Fps),hasFrame);hasFrame=true;nextFrame++;}Emit(TimeSpan.FromSeconds(slot/(double)settings.Fps),!render&&hasFrame);nextFrame=slot+1;}
       else Emit(time,!render&&hasFrame);
+      if(render)lastChange=time.TotalSeconds;
       if(render&&hasWebcam)webcam?.MarkOverlayComposited();
       previous=time;hasFrame=true;Interlocked.Increment(ref count);pending=false;next=fixedRate?nextFrame/(double)settings.Fps:Math.Max(next+frameInterval,seconds);
      }
@@ -306,7 +308,10 @@ public sealed partial class DirectRecordingSession
     double remaining=next-Elapsed.TotalSeconds;
     // Desktop Duplication has no frame-arrival event. Keep polling by the
     // requested frame interval even when no change is waiting to be encoded.
-    double delay=!ready?.02:!fixedRate&&!pending&&hr==0&&remaining<=0?frameInterval:remaining;
+    // While the picture is changing, that interval would step over the arrivals and skip frames.
+    bool pollForFrames=compatible is not null||settings.CaptureTarget!="Window"&&settings.CaptureApi=="DesktopDuplication";
+    double idle=pollForFrames&&time.TotalSeconds-lastChange<ActivePollSeconds?Math.Min(.001,frameInterval):frameInterval;
+    double delay=!ready?.02:!fixedRate&&!pending&&hr==0&&remaining<=0?idle:remaining;
     bool pollTiles=fixedRate&&compatible is DesktopFrameSource {HasMultipleParts:true};
     gpu.WaitForFrame(Math.Clamp(delay,.0005,pollTiles?.004:.02));
    }

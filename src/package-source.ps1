@@ -9,9 +9,11 @@ $documents=@('LICENSE.txt','LICENSE.en.txt','THIRD-PARTY-NOTICES.md','PUBLICATIO
 foreach($name in $native){if(!(Test-Path -LiteralPath (Join-Path $sourceRoot "native/$name") -PathType Leaf)){throw "Required native build input missing: $name"}}
 $entries=@(foreach($file in Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -Force){
     $relative=$file.FullName.Substring($sourceRoot.Length+1).Replace('\','/')
-    if($relative -match '(^|/)(bin|obj|\.vs|\.git|tools|Recordings|QA|dist|publication|work|Cache)(/|$)' -or $relative -eq 'licenses/FFmpeg-build-info.json'){continue}
+    # Vendor trees keep build folders such as jpegli/tools; only drop repository data.
+    $excluded=if($relative.StartsWith('native/vendor/')){'(^|/)\.git(/|$)'}else{'(^|/)(bin|obj|\.vs|\.git|tools|Recordings|QA|dist|publication|work|Cache)(/|$)'}
+    if($relative -match $excluded -or $relative -eq 'licenses/FFmpeg-build-info.json'){continue}
     $top=!$relative.Contains('/')
-    if($relative -in @('DisplayRecoveryReviewTests.cs','RecoveryUiTests.cs')){continue}
+    if($relative -in @('DisplayRecoveryReviewTests.cs','RecoveryUiTests.cs','FlacAudioTests.cs','LosslessRecoveryTests.cs')){continue}
     if($top -and $relative -match '^Release\d+\w*Tests\.cs$'){continue}
     $include=$top -and ($file.Extension.ToLowerInvariant() -in @('.cs','.csproj','.sln','.ico','.manifest','.props','.targets','.ps1','.resx') -or $relative -in $documents -or $relative -in @('.gitignore','FreedomSnapRec.example.ini','FreedomSnapRec2(Multi run example).bat'))
     $include=$include -or ($relative.StartsWith('native/') -and ($file.Extension.ToLowerInvariant() -in @('.cpp','.c','.h','.hpp','.def','.ps1','.md','.txt','.rc','.asm','.s') -or $file.Name -in @('Makefile','makefile') -or ($relative -in @($native | ForEach-Object {"native/$_"}))))

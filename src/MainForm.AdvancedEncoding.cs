@@ -91,8 +91,22 @@ public sealed partial class MainForm
             if(TryMainQuality(out int quality))copy.Quality=quality;
             else if(!useSavedQuality)throw new InvalidOperationException(L.T("quality.invalid"));
         }
-        copy.KeyframeInterval=((NumericUpDown)inputs["KeyframeInterval"]).Value;copy.KeyframeUnit=S("KeyframeUnit");copy.FixedFps=B("FixedFps");copy.QpMode=S("QpMode");copy.Area=area.CaptureArea;
+        copy.KeyframeInterval=((NumericUpDown)inputs["KeyframeInterval"]).Value;copy.KeyframeUnit=S("KeyframeUnit");copy.FixedFps=B("FixedFps");copy.QpMode=S("QpMode");copy.Area=AdvancedCheckArea(copy);
         return copy;
+    }
+    // Option checks must use the recorded size, not a leftover rectangle from another target.
+    // An unknown or later-resolved size uses a neutral one that meets every encoder's alignment
+    // and minimum; recording start checks the actual size again.
+    Rectangle AdvancedCheckArea(Settings target)
+    {
+        var neutral=new Rectangle(0,0,1280,720);
+        return target.CaptureTarget switch
+        {
+            "Display"=>Screen.AllScreens.FirstOrDefault(screen=>screen.DeviceName==target.CaptureDisplay)?.Bounds??neutral,
+            "Window"=>WindowCapture.TrySelectedBounds(target,out var bounds)?WindowCapture.RecordingBounds(bounds):neutral,
+            "GameWindow"=>neutral,
+            _=>area.CaptureArea
+        };
     }
     [DllImport("user32.dll")]
     static extern bool EnableWindow(IntPtr window,bool enable);

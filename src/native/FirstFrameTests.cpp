@@ -44,9 +44,51 @@ int main(){
         if(gpu.desktopFrame(nullptr,pointer)!=1||gpu.latest.get()!=held)throw hresult_error(E_FAIL);
         std::puts("PASS: GPU capture-area movement can redraw the cached image");
         if(gpu.desktopFrame(texture.get(),desktop)!=1||!gpu.hasCandidate||gpu.latest.get()!=held)throw hresult_error(E_FAIL);
-        gpu.discardBefore(2,true);
+        gpu.dxgi=true;
+        auto now=[]{LARGE_INTEGER t{};QueryPerformanceCounter(&t);return t.QuadPart;};
+        const long long future=now()+(1LL<<50);
+        gpu.hasCandidate=false;gpu.discardBefore(future,true);
         if(gpu.desktopFrame(texture.get(),desktop)!=0||gpu.hasCandidate||gpu.latest.get()!=held)throw hresult_error(E_FAIL);
-        std::puts("PASS: GPU discards a queued pre-resume image and keeps the accepted image");
+        std::puts("PASS: GPU rejects a read made before the resume and keeps the accepted image");
+        gpu.discardBefore(now(),true);
+        if(gpu.desktopFrame(texture.get(),desktop)!=1||!gpu.hasCandidate||gpu.latest.get()!=held)throw hresult_error(E_FAIL);
+        std::puts("PASS: GPU accepts the desktop that was presented during the pause and is still shown");
+        auto dropped=gpu.candidate.get();gpu.moved=false;gpu.discardBefore(now(),true);
+        if(gpu.hasCandidate||gpu.unchanged()!=1||!gpu.hasCandidate)throw hresult_error(E_FAIL);
+        gpu.accept();
+        if(gpu.latest.get()!=dropped||gpu.unchanged()!=0)throw hresult_error(E_FAIL);
+        std::puts("PASS: GPU delivers a dropped desktop once when nothing newer was presented");
+        auto solid=[&](unsigned char blue,unsigned char green,unsigned char red){
+            unsigned char data[16*16*4];for(int i=0;i<16*16*4;i+=4){data[i]=blue;data[i+1]=green;data[i+2]=red;data[i+3]=255;}
+            D3D11_SUBRESOURCE_DATA fill{data,16*4,0};com_ptr<ID3D11Texture2D> result;
+            check_hresult(capture.device->CreateTexture2D(&desc,&fill,result.put()));return result;
+        };
+        auto red=solid(0,0,255),blue=solid(255,0,0);
+        if(capture.desktopFrame(red.get(),desktop,pixels,false)!=1||pixels[2]!=255)throw hresult_error(E_FAIL);
+        check_hresult(rr_capture_resume(&capture,future,0));
+        if(capture.desktopFrame(blue.get(),desktop,pixels,false)!=0||pixels[2]!=255||capture.held(pixels)!=0)throw hresult_error(E_FAIL);
+        std::puts("PASS: a read made before the resume is rejected and the accepted image stays");
+        check_hresult(rr_capture_resume(&capture,now(),0));
+        if(capture.desktopFrame(blue.get(),desktop,pixels,false)!=1||pixels[0]!=255||pixels[2]!=0)throw hresult_error(E_FAIL);
+        std::puts("PASS: the desktop presented during the pause is recorded after the resume");
+        if(capture.desktopFrame(red.get(),desktop,pixels,false)!=1)throw hresult_error(E_FAIL);
+        memset(pixels,91,sizeof(pixels));
+        check_hresult(rr_capture_resume(&capture,now(),1));
+        if(capture.held(pixels)!=1||pixels[0]!=0||pixels[2]!=255||capture.held(pixels)!=0)throw hresult_error(E_FAIL);
+        std::puts("PASS: a dropped read is delivered once when nothing newer was presented");
+        check_hresult(rr_capture_resume(&capture,now(),1));
+        capture.separatePointer=true; // Clean synthetic frame, independent of the system cursor.
+        if(capture.desktopFrame(blue.get(),desktop,pixels,false)!=1||pixels[0]!=255||capture.held(pixels)!=0)throw hresult_error(E_FAIL);
+        std::puts("PASS: a newer desktop replaces the dropped read");
+        capture.pointerShape.info.Type=DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR;
+        capture.pointerShape.info.Width=capture.pointerShape.info.Height=1;
+        capture.pointerShape.info.Pitch=4;
+        capture.pointerShape.bytes={24,25,26,255};
+        capture.cursor=true;pointer.PointerPosition.Visible=TRUE;pointer.PointerPosition.Position={4,4};
+        check_hresult(rr_capture_resume(&capture,now(),0));
+        if(capture.desktopFrame(nullptr,pointer,pixels,false)!=1||capture.pointerPosition.x!=4||capture.pointerPosition.y!=4||
+            memcmp(pixels+(4*16+4)*4,capture.pointerShape.bytes.data(),4))throw hresult_error(E_FAIL);
+        std::puts("PASS: a cursor moved during the pause is redrawn after the resume");
         return 0;
     }catch(hresult_error const& e){std::printf("FAIL: 0x%08lx\n",(unsigned long)e.code().value);return 1;}
     catch(...){std::puts("FAIL: unexpected exception");return 1;}

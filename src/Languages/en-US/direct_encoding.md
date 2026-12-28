@@ -25,7 +25,7 @@ Direct selection applies keyframe interval and quality during recording. Zero us
 Quality from 0 to 100 is mapped to the chosen encoder’s quality control. Normal saving copies the encoded video track.
 
 **Audio and pause**
-Audio is captured through WASAPI. Audio compression timing controls whether AAC, MP3 or Opus is encoded during recording or retained as WAV and encoded after recording before being combined with video. PCM is saved uncompressed in supported formats. Paused time is excluded from audio and video. Audio-only recording uses a separate path.
+Audio is captured through WASAPI. Audio compression timing controls whether AAC, MP3, Opus or FLAC is encoded during recording or retained as WAV and encoded after recording before being combined with video. PCM is saved uncompressed in supported formats. Paused time is excluded from audio and video. Audio-only recording uses a separate path.
 REC and pause are disabled while saving. On failure, .video.source.mkv and audio sources may be retained for recovery. Do not force the program to close before saving completes.
 
 **Skipped-frame notice**
@@ -50,5 +50,3 @@ Vulkan encoding can be slower than CPU encoding. MPEG-4 and Ut Video direct enco
 
 **[Details] VP9 CPU(SW)**
 VP9 uses the libvpx-vp9 CPU encoder and supports MP4, MKV and WebM. SDR uses 8-bit 4:2:0 and HDR uses 10-bit 4:2:0. Quality maps to CRF.
-
-File: direct_encoding.md

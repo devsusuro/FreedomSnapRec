@@ -18,5 +18,3 @@ Applies only to screenshot JPG encoding. It does not change video pixel format, 
 
 **Saving settings**
 Choose independently of JPG quality and use this window's Save button to apply it in memory. The INI is written on normal exit or explicit settings save in the main window. The last saved JPG value is retained when switching to PNG or canceling.
-
-File: jpeg_subsampling.md

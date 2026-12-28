@@ -7,5 +7,3 @@ Prefixes can be up to 64 characters. Windows-reserved names and final names rese
 
 **Formats by capture type**
 With “Use the same filename format” enabled, DirectX recording uses the Recording / audio recording format, and screenshots use the common Screenshots format.
-
-File: output_names.md

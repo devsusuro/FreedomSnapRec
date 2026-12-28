@@ -4,6 +4,7 @@ public sealed partial class MainForm
     const int RegionCropShortcutId=28;
     const int SharedOverlayPreviewShortcutId=35;
     const int NoRecordingShortcutId=36;
+    const int AudioFlacShortcutId=37;
     bool recordingKeysSuppressed;
     static readonly string[] GlobalShortcutKeys=new[]{"StartKey","PauseKey","HideKey","ScreenshotKey","RegionScreenshotKey","ClientScreenshotKey","ActiveWindowScreenshotKey"}.Concat(TargetShortcutKeys).Concat(new[]{"WebcamPreviewKey","MousePreviewKey","RegionCropScreenshotKey","DirectXScreenshotKey","FullScreenScreenshotKey"}).ToArray();
     readonly Dictionary<string,string> startupHotkeyFailures=new();
@@ -44,7 +45,7 @@ public sealed partial class MainForm
         finally{clearingShortcutFocus=false;}
     }
     void ShowHotkeyNotice(string title,string message)=>ShowNotification(title,message);
-    static int ShortcutId(string key,int i)=>key switch{"NoRecordingKey"=>NoRecordingShortcutId,"WebcamPreviewKey"=>19,"MousePreviewKey"=>20,"DrawingToggleKey"=>23,"AudioOpusKey"=>24,"AudioWavKey"=>25,"WindowClientMenuKey"=>26,"FpsDisplayKey"=>27,"GameWindowMenuKey"=>29,"PointerDisplayKey"=>32,"ActiveWindowTargetKey"=>33,"ActiveWindowClientTargetKey"=>34,"TextOverlayToggleKey"=>21,"FullScreenScreenshotKey"=>FullScreenScreenshotShortcutId,"DirectXScreenshotKey"=>DirectXScreenshotShortcutId,"RegionCropScreenshotKey"=>RegionCropShortcutId,_=>i+1};
+    static int ShortcutId(string key,int i)=>key switch{"NoRecordingKey"=>NoRecordingShortcutId,"WebcamPreviewKey"=>19,"MousePreviewKey"=>20,"DrawingToggleKey"=>23,"AudioOpusKey"=>24,"AudioWavKey"=>25,"AudioFlacKey"=>AudioFlacShortcutId,"WindowClientMenuKey"=>26,"FpsDisplayKey"=>27,"GameWindowMenuKey"=>29,"PointerDisplayKey"=>32,"ActiveWindowTargetKey"=>33,"ActiveWindowClientTargetKey"=>34,"TextOverlayToggleKey"=>21,"FullScreenScreenshotKey"=>FullScreenScreenshotShortcutId,"DirectXScreenshotKey"=>DirectXScreenshotShortcutId,"RegionCropScreenshotKey"=>RegionCropShortcutId,_=>i+1};
     void RegisterKeys()
     {
         if(closingMain||Disposing||IsDisposed)return;

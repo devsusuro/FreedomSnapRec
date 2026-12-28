@@ -9,5 +9,3 @@ Exclusion of the recording-area window and window-selection outline is separate 
 
 **Including the recording-area window in screenshots**
 In the Recording tab, enable the option to include the recording-area window in screenshots only. Supported screenshots taken by this application then include the recording-area window, drawing toolbar, and drawn content. This does not include the area window or toolbar UI in recorded video. It does not apply to DirectX screenshots, which save game frames directly. The window-selection outline remains excluded.
-
-File: main_capture_exclusion.md

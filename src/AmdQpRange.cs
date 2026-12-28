@@ -27,6 +27,8 @@ internal static class AmdQpRange
     // Keep the user's Range preference; disable range for this tool in this process.
     internal static async Task CheckWithFallback(Settings s,Func<Settings,Task> check)
     {
+        // A blocked size is not an encoder failure; do not retry it with fixed QP.
+        AmdHevcSize.Check(s);
         bool range=Requested(s);
         try{await check(s).ConfigureAwait(false);}
         catch(Exception error)when(range&&error is not OperationCanceledException)

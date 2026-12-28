@@ -3,20 +3,26 @@ namespace FreedomSnapRec;
 public sealed partial class AreaForm
 {
     internal string RecordGlobalKey="",ScreenshotGlobalKey="",DrawingGlobalKey="",PauseGlobalKey="";
+    internal const int MinimumDragWidth=25;
     bool captionRecording;
     internal readonly AreaCaptionButton CaptionPause=new(AreaCaptionAction.Pause){Width=28};
     internal readonly AreaCaptionButton CaptionRecord=new(AreaCaptionAction.Record){Width=54};
     internal readonly AreaCaptionButton CaptionScreenshot=new(AreaCaptionAction.Screenshot){Width=28};
     internal readonly AreaCaptionButton CaptionDrawing=new(AreaCaptionAction.Drawing){Width=28};
     internal readonly AreaCaptionButton CaptionMove=new(AreaCaptionAction.MoveBar){Width=21};
+    internal readonly AreaCaptionButton CaptionClose=new(AreaCaptionAction.NoRecording){Width=21};
+    internal event Action? NoRecordingRequested;
     internal void ToggleCaptionPosition(){var capture=CaptureArea;CancelInteraction();CaptionAtBottom=!CaptionAtBottom;SetArea(capture);if(!FixedArea&&!MovementLocked)RecoverCaption();ArrangeCaptionActions();CaptionMove.SetActive(CaptionAtBottom);SetHint(CaptionMove,L.T(CaptionAtBottom?"area.moveAbove":"area.moveBelow"));Invalidate();if(Visible)Update();}
     readonly ToolTip captionTips=new(){AutoPopDelay=12000,ShowAlways=true,CaptureExcluded=true,Active=false};
     internal event Action? ScreenshotRequested,DrawingToggleRequested,PauseRequested;
-    internal Rectangle CaptionActionBounds=>CaptionRecord.Visible?Rectangle.FromLTRB(CaptionPause.Visible?CaptionPause.Left:CaptionRecord.Left,CaptionTop,ClientSize.Width,CaptionTop+Bar):Rectangle.Empty;
-    internal Rectangle CaptionTextBounds=>new(8,CaptionTop,Math.Max(0,(CaptionRecord.Visible?(CaptionPause.Visible?CaptionPause.Left:CaptionRecord.Left)-4:ClientSize.Width)-8),Bar);
+    int ActionLeft=>CaptionPause.Visible?CaptionPause.Left:CaptionRecord.Visible?CaptionRecord.Left:CaptionClose.Visible?CaptionClose.Left:ClientSize.Width;
+    internal Rectangle CaptionActionBounds=>Rectangle.FromLTRB(ActionLeft,CaptionTop,ClientSize.Width,CaptionTop+Bar);
+    internal Rectangle CaptionTextBounds=>new(8,CaptionTop,Math.Max(0,ActionLeft-(ActionLeft<ClientSize.Width?12:8)),Bar);
     void InitializeCaptionActions()
     {
-        Controls.AddRange([CaptionPause,CaptionRecord,CaptionScreenshot,CaptionDrawing,CaptionMove]);
+        Controls.AddRange([CaptionPause,CaptionRecord,CaptionScreenshot,CaptionDrawing,CaptionMove,CaptionClose]);
+        // Release focus first: otherwise Space would press X again when the area is shown later.
+        CaptionClose.Click+=(_,_)=>{ActiveControl=null;NoRecordingRequested?.Invoke();};
         CaptionMove.Click+=(_,_)=>ToggleCaptionPosition();
         CaptionPause.Click+=(_,_)=>PauseRequested?.Invoke();
         CaptionRecord.Click+=(_,_)=>RecordRequested?.Invoke();CaptionScreenshot.Click+=(_,_)=>ScreenshotRequested?.Invoke();CaptionDrawing.Click+=(_,_)=>DrawingToggleRequested?.Invoke();
@@ -24,15 +30,28 @@ public sealed partial class AreaForm
     }
     void ArrangeCaptionActions()
     {
-        int total=CaptionRecord.Width+CaptionScreenshot.Width+CaptionDrawing.Width+CaptionMove.Width+6+(captionRecording?CaptionPause.Width+2:0);
-        // Preserve very small capture areas rather than expanding their encoded dimensions.
-        bool fits=ClientSize.Width>=total+4;int x=ClientSize.Width-total-2;
-        foreach(var button in new[]{CaptionPause,CaptionRecord,CaptionScreenshot,CaptionDrawing,CaptionMove}){if(button==CaptionPause&&!captionRecording){button.Visible=false;continue;}button.Visible=fits;button.Location=new(x,CaptionTop+2);x+=button.Width+2;}
+        int right=ClientSize.Width-2;
+        CaptionClose.Location=new(Math.Max(1,right-CaptionClose.Width),CaptionTop+2);
+        right-=CaptionClose.Width+2;
+        int other=CaptionScreenshot.Width+CaptionDrawing.Width+CaptionMove.Width+6+(captionRecording?CaptionPause.Width+2:0);
+        // Keep all previously available actions by dropping only the REC/STOP label on narrow bars.
+        // The label also needs MinimumDragWidth left over, because the bar is the only mouse drag handle.
+        CaptionRecord.Width=right>=other+54+MinimumDragWidth?54:31;
+        int x=right-other-CaptionRecord.Width;bool fits=x>=2;
+        foreach(var button in new[]{CaptionPause,CaptionRecord,CaptionScreenshot,CaptionDrawing,CaptionMove})
+        {
+            if(button==CaptionPause&&!captionRecording){button.Visible=false;continue;}
+            button.Visible=fits;
+            button.Location=new(x,CaptionTop+2);
+            x+=button.Width+2;
+        }
         Invalidate(CaptionBarBounds);
     }
-    internal void UpdateCaptionActions(bool recordEnabled,bool recording,bool screenshotEnabled,bool drawingEnabled,bool drawingIncluded,bool paused=false)
+    internal void UpdateCaptionActions(bool recordEnabled,bool recording,bool screenshotEnabled,bool drawingEnabled,bool drawingIncluded,bool paused=false,bool canClose=true)
     {
         if(captionRecording!=recording){captionRecording=recording;ArrangeCaptionActions();}
+        CaptionClose.Enabled=canClose&&!recording;
+        SetHint(CaptionClose,L.T("target.noRecording"));
         CaptionPause.Enabled=recording&&recordEnabled;CaptionPause.SetActive(paused);SetHint(CaptionPause,L.T(paused?"area.resume":"area.pause")+"\n"+ShortcutHints.Global(PauseGlobalKey));
         CaptionRecord.Enabled=recordEnabled;CaptionScreenshot.Enabled=screenshotEnabled;CaptionDrawing.Enabled=drawingEnabled;
         CaptionMove.SetActive(CaptionAtBottom);SetHint(CaptionMove,L.T(CaptionAtBottom?"area.moveAbove":"area.moveBelow"));
@@ -42,7 +61,7 @@ public sealed partial class AreaForm
     }
     void SetHint(Control button,string text){if(button.AccessibleName==text)return;button.AccessibleName=text;}
 }
-internal enum AreaCaptionAction{Pause,Record,Screenshot,Drawing,MoveBar}
+internal enum AreaCaptionAction{Pause,Record,Screenshot,Drawing,MoveBar,NoRecording}
 internal sealed class AreaCaptionButton:Button
 {
     readonly AreaCaptionAction action;bool active,hovering;readonly Font labelFont=new("Arial",9,FontStyle.Bold,GraphicsUnit.Point);
@@ -69,11 +88,18 @@ internal sealed class AreaCaptionButton:Button
         {
             using var fill=new SolidBrush(Enabled?Color.FromArgb(235,50,55):Color.Gray);
             if(active)g.FillRectangle(fill,5,7,12,12);else g.FillEllipse(fill,5,7,12,12);
-            TextRenderer.DrawText(g,active?"STOP":"REC",labelFont,new Rectangle(19,0,Width-19,Height),ink,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine);
+            if(Width>=54)TextRenderer.DrawText(g,active?"STOP":"REC",labelFont,new Rectangle(19,0,Width-19,Height),ink,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine);
         }
         else if(action==AreaCaptionAction.Screenshot)
         {
             using var pen=new Pen(ink,1.7f);g.DrawRectangle(pen,4,8,20,13);g.DrawLines(pen,[new Point(8,8),new(10,5),new(17,5),new(20,8)]);g.DrawEllipse(pen,10,11,8,8);
+        }
+        else if(action==AreaCaptionAction.NoRecording)
+        {
+            using var pen=new Pen(ink,1.7f){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            float x=Width/2f,y=Height/2f;
+            g.DrawLine(pen,x-5,y-5,x+5,y+5);
+            g.DrawLine(pen,x-5,y+5,x+5,y-5);
         }
         else if(action==AreaCaptionAction.MoveBar)
         {

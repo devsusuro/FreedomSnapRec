@@ -47,7 +47,8 @@ internal sealed class LiveAudioEncoder : IDisposable
             for(int i=0;i<formats.Count;i++)
             {
                 string name="FreedomSnapRecAudio_"+Guid.NewGuid().ToString("N");
-                pipes[i]=new NamedPipeServerStream(name,PipeDirection.Out,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,0,65536);
+                // The default pipe security lets every local account read; only this user's FFmpeg may connect.
+                pipes[i]=new NamedPipeServerStream(name,PipeDirection.Out,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly,0,65536);
                 queues[i]=Channel.CreateUnbounded<PcmPacket>(new UnboundedChannelOptions{SingleReader=true,SingleWriter=false,AllowSynchronousContinuations=false});
                 var format=formats[i];
                 args.AddRange(["-thread_queue_size","32","-probesize","32","-analyzeduration","0","-f",RawFormat(format),

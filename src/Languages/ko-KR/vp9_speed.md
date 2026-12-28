@@ -6,5 +6,3 @@ VP9 인코더 libvpx-vp9의 cpu-used 값입니다. 숫자가 클수록 대체로
 **실시간 모드 참고**
 Google의 VP9 실시간 인코딩 가이드는 속도 5~8을 안내하고 예제에서는 6을 사용합니다. 필요한 처리 속도는 CPU 성능과 해상도·FPS에 따라 달라집니다.
 https://developers.google.com/media/vp9/live-encoding
-
-파일: vp9_speed.md

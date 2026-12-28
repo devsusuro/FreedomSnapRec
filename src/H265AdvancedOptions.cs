@@ -91,6 +91,7 @@ internal static class H265Inspection
     }
     internal static async Task<Result> Probe(Settings s,List<string> options)
     {
+        AmdHevcSize.Check(s);
         // Mux first: some AMD encoders provide SPS before VPS in raw extradata.
         // Matroska normalizes the parameter-set order before trace_headers reads it.
         using var tools=ToolPaths.Use(s);string folder=Path.Combine(Path.GetTempPath(),"FreedomSnapRec-HevcProbe",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);string file=Path.Combine(folder,"probe.mkv");

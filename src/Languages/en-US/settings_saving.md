@@ -23,6 +23,10 @@ A multiple-instance example, **FreedomSnapRec2(Multi run example).bat**, is incl
 Settings are saved to FreedomSnapRec.ini or the INI specified with --config.
 To restore defaults, click 'Reset all settings' in Settings (gear icon), or close the program, delete FreedomSnapRec.ini, and restart. If you use --config, delete the specified configuration file instead.
 
+**Configuration files from other people**
+A configuration file contains the paths of the FFmpeg tools folder and the output folder. Use only configuration files you trust.
+If the FFmpeg tools folder in the file is a shared folder on another PC or a network drive, the program asks at startup whether it may run ffmpeg.exe and ffprobe.exe from that folder. Choose No if you did not set that folder yourself; the program reverts to the default folder (.\tools).
+
 **== Recording ==**
 **Capture target → Existing rectangular area**
 Use the main window's 'Hide recording area' button or its shortcut to show or hide the window.
@@ -61,5 +65,3 @@ Window capture does not guarantee successful recording of protected content or e
 
 The INI stores the mode, window title and process name. Window handles are not reused.
 At startup, the program restores a unique match by title and process. If the target is unavailable, it displays a notice and switches to the existing rectangular area. The same fallback applies when a selected window disappears before recording starts.
-
-File: settings_saving.md

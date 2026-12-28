@@ -19,8 +19,10 @@ QA/
 *.source.mp4
 *.source.mkv
 *.wav
+!**/sound/*.wav
 
 # External binaries and generated release packages are provided separately
 tools/
+!**/vendor/**/tools/
 dist/
 publication/

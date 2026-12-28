@@ -30,7 +30,7 @@ internal sealed class FfmpegSetupForm:Form
             string folder=Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)??AppContext.BaseDirectory,"Languages",L.Language);
             using var service=new HelpService(File.Exists(Path.Combine(folder,topic+".md"))?folder:null);
             string title=L.T("ffsetup.helpTitle");
-            HelpService.ShowHelp(this,title,service.Read(topic,title));
+            HelpService.ShowHelp(this,title,service.ReadForDialog(topic,title));
         };
         choices.Controls.AddRange([staticBuild,sharedBuild,help]);body.Controls.Add(choices);
         body.Controls.Add(TextLine(L.T("ffsetup.descriptions")));
@@ -86,9 +86,9 @@ internal sealed class FfmpegSetupForm:Form
     }
     void SaveFolder(string folder)
     {
-        string previous=settings.ToolsFolder;
-        try{settings.ToolsFolder=ToolPaths.Store(folder,AppContext.BaseDirectory);ToolPaths.Configure(settings);}
-        catch{settings.ToolsFolder=previous;ToolPaths.Configure(settings);throw;}
+        string previous=settings.ToolsFolder,previousApproval=settings.ToolsFolderApproval;
+        try{settings.ToolsFolder=ToolPaths.Store(folder,AppContext.BaseDirectory);ToolsFolderTrust.Record(settings);ToolPaths.Configure(settings);}
+        catch{settings.ToolsFolder=previous;settings.ToolsFolderApproval=previousApproval;ToolPaths.Configure(settings);throw;}
     }
     async Task Download()
     {

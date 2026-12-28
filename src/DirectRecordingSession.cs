@@ -223,6 +223,8 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
     long recordingStartedAt,mousePausedAt;
     readonly List<(long Start,long End)> mousePauses=new();
     const int GameReadbackWaitMs=60;
+    // How long to keep polling closely after the last picture change.
+    const double ActivePollSeconds=.25;
     volatile bool gameReadbackActive;
     string plusMetadataPath="",plusVideoPath="";
     FileStream? plusMetadataFile,plusVideoFile,plusRecoveryState;
@@ -269,6 +271,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
         if(window)settings.Area=WindowCapture.Prepare(settings);
         else if(settings.CaptureDisplay.Length>0)settings.Area=(Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==settings.CaptureDisplay)??throw new InvalidOperationException(L.T("ui.142"))).Bounds;
         if(!ResolutionPresets.Valid(settings.Area.Size))throw new InvalidOperationException(L.T("resolution.invalid"));
+        AmdHevcSize.Check(settings);
         captureMonitor=(Screen.AllScreens.FirstOrDefault(s=>s.Bounds.Contains(settings.Area))??Screen.PrimaryScreen!).Bounds;captureSize=settings.Area.Size;requestedArea=settings.Area;
         if(IsHdr&&validateHdrMonitor&&settings.CaptureTarget!="GameWindow")HdrScreenSource.CheckArea(settings);
         var queue=EncoderQueuePlan.Resolve(settings,captureSize);
@@ -408,6 +411,8 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             bool gameWindow=settings.CaptureTarget=="GameWindow",sdrGame=!IsHdr&&gameWindow;
             bool trackGamePointer=sdrGame&&preserveVfrChange;
             using var cadence=fixedRate&&!gameWindow&&gameSource is null?new ScreenFrameClock(settings.Fps):null;
+            using var pollClock=new ScreenFrameClock(settings.Fps);
+            double lastChange=double.NegativeInfinity;
             bool trackWindow=settings.CaptureTarget is "Window" or "GameWindow";
             var targetWindow=new IntPtr(settings.CaptureWindowHandle);
             var currentLocation=r.Location;
@@ -782,6 +787,7 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                             {
                                 SubmitFixed(buffer,buffer.Time);
                             }
+                            if(changedFrame)lastChange=seconds;
                             unreadRaw=false;pending=false;overlayPending=false;next=cadence?.Due.TotalSeconds??Math.Max(next+1.0/settings.Fps,seconds);
                         }
                         if(preserveVfrChange&&retry is not null&&TryQueue(retry,retry.Time)){retry.Dispose();retry=null;}
@@ -789,7 +795,13 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                 }
                 if(!ready&&wait.Elapsed.TotalSeconds>5)throw new TimeoutException(L.T("ui.151"));
                 if(gameSource is not null)gameSource.WaitForUpdate();
-                else if(cadence is null||!ready)Thread.Sleep(1);
+                else if(cadence is null||!ready)
+                {
+                    // Poll closely only while the picture is changing and the next frame is due.
+                    double now=clock.Elapsed.TotalSeconds;
+                    if(ready&&now-lastChange<ActivePollSeconds)pollClock.Wait(next>now?Math.Clamp(next-now,.0005,.008):.001);
+                    else Thread.Sleep(1);
+                }
             }
             RecordingPauseBoundary? stopped;
             long stopResume;
@@ -922,7 +934,6 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
         byte[][] converted=holdGameTail&&!fp16&&!rgb&&AsyncHdrReadback
             ?[new byte[convertedBytes],new byte[convertedBytes],new byte[convertedBytes]]
             :[new byte[convertedBytes],new byte[convertedBytes]];
-        int convertedIndex=0;
         long next=0;byte[]? last=null;
         RecordingFrame? lastConvertedInput=null;
         QueuedFrame? heldGameFrame=null;
@@ -945,9 +956,12 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
             while(next<slot)await Write(last??data);
             await Write(data);last=data;
         }
+        // A held frame can be dropped without becoming last, so rotation alone
+        // could reuse the buffer that still repeats the last written scene.
+        byte[] FreeBuffer()=>converted.First(buffer=>buffer!=last&&buffer!=heldConverted);
         byte[] ConvertFrame(byte[] pixels)
         {
-            var output=converted[convertedIndex];convertedIndex=(convertedIndex+1)%converted.Length;
+            var output=FreeBuffer();
             if(fp16)HdrColorPipeline.PreserveScRgbInto(pixels,settings.Area.Size,output);
             else if(rgb)HdrColorPipeline.RgbPqFromScRgbInto(pixels,settings.Area.Size,output);
             else conversion.ConvertInto(pixels,output);
@@ -1013,10 +1027,10 @@ public sealed partial class DirectRecordingSession : IRecordingSession, IAudioIn
                     }
                     if(pending.Count>0)
                     {
-                        var data=converted[convertedIndex];
+                        var data=FreeBuffer();
                         if(conversion.TryReadInto(data))
                         {
-                            await ClearGpuWait();convertedIndex=(convertedIndex+1)%converted.Length;var completed=pending.Dequeue();
+                            await ClearGpuWait();var completed=pending.Dequeue();
                             HdrConversionCompleted?.Invoke(completed.Captured);
                             if(holdGameTail)
                             {

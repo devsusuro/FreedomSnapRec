@@ -198,7 +198,7 @@ internal sealed class H264AdvancedForm:Form
         string previousChroma=draftChroma;
         int previousDepth=draftDepth;
         if(draftChroma=="444"&&H264AdvancedOptions.CanRequest444(snapshot)&&!can444||
-           draftChroma=="422"&&H264AdvancedOptions.CanRequest422(snapshot)&&!can422)draftChroma="420";draftHdrChroma="420";
+           draftChroma=="422"&&H264AdvancedOptions.CanRequest422(snapshot)&&!can422)draftChroma="420";
         if(draftDepth==10&&H264AdvancedOptions.CanRequest10(Draft())&&!SupportsTenBit(draftChroma))draftDepth=8;
         capabilityReady=true;
         RefreshView();

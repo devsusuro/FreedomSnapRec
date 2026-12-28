@@ -107,6 +107,7 @@ static class Program
         if(args.Length>1&&args[0]=="--hotkey-notice-test")Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.EnableVisualStyles();
 #if SNAPREC_RELEASE_TESTS
+        if(args.Length>=2&&args[0]=="--display-recovery-review-test"){DisplayRecoveryReviewTests.Run(Path.GetFullPath(args[1]),args.Contains("--tiles-only")).GetAwaiter().GetResult();return;}
 #endif
         if(args.Length>1&&args[0]=="--capture-naming-test"){CaptureNamingTests.Run(Path.GetFullPath(args[1]));return;}
         if(args.Length>1&&args[0]=="--notice-dx-test"){RunScreenshotUiTest(()=>NoticeAndDxTests.Run(Path.GetFullPath(args[1])));return;}
@@ -285,6 +286,9 @@ static class Program
             if(args.Length>1 && args[0]=="--release09-test") {Release09Tests.Run(Path.GetFullPath(args[1]));return;}
 #endif
 #if SNAPREC_RELEASE_TESTS
+            if(args.Length>1 && args[0]=="--recovery-ui-test") {RecoveryUiTests.Run(Path.GetFullPath(args[1]));return;}
+            if(args.Length>1 && args[0]=="--lossless-recovery-test") {LosslessRecoveryTests.Run(Path.GetFullPath(args[1]));return;}
+            if(args.Length>1 && args[0]=="--flac-audio-test") {FlacAudioTests.Run(Path.GetFullPath(args[1]));return;}
 #endif
             if(args.Length>1 && args[0]=="--recovery-test") {Task.Run(()=>RecoveryTests.Run(Path.GetFullPath(args[1]))).GetAwaiter().GetResult();return;}
             if(args.Length>1 && args[0]=="--recovery-crash-child") {RecoveryTests.CrashChild(Path.GetFullPath(args[1]));return;}
@@ -292,6 +296,9 @@ static class Program
             if(args.Length>1 && args[0]=="--screenshot-speed-test") {RunScreenshotUiTest(()=>ScreenshotSpeedTests.Run(Path.GetFullPath(args[1])));return;}
             if(args.Length>1 && args[0]=="--screenshot-queue-test") {RunScreenshotUiTest(()=>ScreenshotQueueTests.Run(Path.GetFullPath(args[1])));return;}
             if(args.Length>1 && args[0]=="--pending-ui-test") {PendingUiTests.Run(Path.GetFullPath(args[1]));return;}
+        if(args.Length>1 && args[0]=="--amd-hevc-size-test") {AmdHevcSizeTests.Run(Path.GetFullPath(args[1]));return;}
+        if(args.Length>1 && args[0]=="--tools-folder-trust-test") {ToolsFolderTrustTests.Run(Path.GetFullPath(args[1]));return;}
+            if(args.Length>1 && args[0]=="--program-folder-test") {ProgramFolderTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--encoder-preflight-test") {EncoderPreflightTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--markdown-help-test") {MarkdownHelpTests.Run(Path.GetFullPath(args[1]));return;}
             if(args.Length>1 && args[0]=="--sound-preview-test") {SoundPreviewTests.Run(Path.GetFullPath(args[1]));return;}
@@ -339,9 +346,11 @@ static class Program
             // Each profile has an independent product-scoped instance lock.
             using var mutex=new Mutex(true,"Local\\FreedomSnapRec_"+key,out bool created);
             if(!created){HelpService.ShowText(null,"FreedomSnapRec",L.T("ui.118"));return;}
+            // Before anything resolves or runs the tools: the folder may come from someone else's settings file.
+            ToolsFolderTrust.ConfirmAtStartup(settings);
             FfmpegSetupForm.OfferIfMissing(settings);
             D3D12HookConnection.Warmup();
-            while(true){using var main=new MainForm(settings);Application.Run(main);if(!main.ResetRequested)break;settings=new Settings(path);L.Load(settings.Language);}
+            while(true){using var main=new MainForm(settings);Application.Run(main);if(!main.ResetRequested)break;settings=new Settings(path);L.Load(settings.Language);ToolsFolderTrust.ConfirmAtStartup(settings);}
             D3D12HookConnection.SaveAddressCachesOnExit().GetAwaiter().GetResult();
         }
         catch(Exception e){HelpService.ShowText(null,L.T("ui.119"),e.ToString());}

@@ -6,7 +6,7 @@ struct GpuVideoCapture {
     IDirect3DDevice winDevice{nullptr};winrt::Windows::Graphics::SizeInt32 poolSize{},initialPoolSize{};
     WindowCaptureLayout layout;Direct3D11CaptureFramePool pool{nullptr};GraphicsCaptureSession session{nullptr};
     com_ptr<IDXGIOutputDuplication> duplication;com_ptr<IDXGIOutput6> output;
-    RECT area{},monitorRect{};HMONITOR monitor=nullptr;HWND window=nullptr;bool hdr=false,client=false,apartment=false,dxgi=false,moved=true,allowSdr=false,hasCandidate=false;long long nextCheck=0;
+    RECT area{},monitorRect{};HMONITOR monitor=nullptr;HWND window=nullptr;bool hdr=false,client=false,apartment=false,dxgi=false,moved=true,allowSdr=false,hasCandidate=false,resend=false;long long nextCheck=0;
     CaptureResumeTime resume;
     bool separatePointer=true,latestHasPointer=false;
     DesktopCursorDetector cursorDetector;
@@ -70,6 +70,9 @@ struct GpuVideoCapture {
     void checkOutput(){DXGI_OUTPUT_DESC1 info{};check_hresult(output->GetDesc1(&info));MONITORINFO mi{sizeof(mi)};if(!info.AttachedToDesktop||info.Rotation!=DXGI_MODE_ROTATION_IDENTITY||!GetMonitorInfo(monitor,&mi)||memcmp(&mi.rcMonitor,&monitorRect,sizeof(RECT)))throw hresult_error(DXGI_ERROR_ACCESS_LOST);if(hdr&&!allowSdr&&info.ColorSpace!=DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)throw hresult_error(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));}
     void discardBefore(long long timestamp,bool keepPrevious){
         resume.set(timestamp);
+        // Desktop Duplication reports each desktop once. An image the caller
+        // dropped is still on the screen unless the next read finds a newer one.
+        resend=dxgi&&hasCandidate;
         hasCandidate=false;
         if(!keepPrevious)latest=nullptr;
     }
@@ -106,7 +109,11 @@ struct GpuVideoCapture {
             D3D11_BOX box{0,0,0,d.Width,d.Height,1};
             context->CopySubresourceRegion(candidate.get(),0,0,0,0,texture,0,&box);
         }
-        hasCandidate=true;
+        hasCandidate=true;resend=false;
+    }
+    int unchanged(){
+        if(resend){resend=false;hasCandidate=true;return 1;}
+        return moved&&latest?1:0;
     }
     void accept(){
         if(hasCandidate){std::swap(latest,candidate);latestClient=candidateClient;latestInk=std::move(candidateInk);updateCursorOverlap();hasCandidate=false;}
@@ -119,7 +126,7 @@ struct GpuVideoCapture {
         // Require an actual desktop presentation, just as the CPU capture path does.
         // Legitimate black desktop images are accepted based on their presentation time.
         if(info.LastPresentTime.QuadPart){
-            if(info.LastPresentTime.QuadPart<resume.qpc)return 0;
+            if(!resume.reached())return 0;
             cache(texture);
             // A non-separate pointer can be hidden as well as already drawn.
             // Preserve this decision with the texture, including during pointer-only updates.
@@ -128,7 +135,7 @@ struct GpuVideoCapture {
             },info.LastPresentTime.QuadPart,&area);
             return 1;
         }
-        return moved&&latest?1:0;
+        return unchanged();
     }
     int read(){hasCandidate=false;if(window){
             if(!IsWindow(window))throw hresult_error(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
@@ -137,7 +144,7 @@ struct GpuVideoCapture {
         }
         if(GetTickCount64()>=nextCheck){checkOutput();nextCheck=GetTickCount64()+500;}if(window&&IsIconic(window))return 0;
         if(dxgi){if(!latest||!separatePointer)cursorDetector.beginDesktopRead();else cursorDetector.beforeTime=0;
-            DXGI_OUTDUPL_FRAME_INFO info{};com_ptr<IDXGIResource> resource;HRESULT hr=duplication->AcquireNextFrame(0,&info,resource.put());if(hr==DXGI_ERROR_WAIT_TIMEOUT)return moved&&latest?1:0;check_hresult(hr);int result=0;try{com_ptr<ID3D11Texture2D> texture;if(info.LastPresentTime.QuadPart)texture=resource.as<ID3D11Texture2D>();result=desktopFrame(texture.get(),info);}catch(...){duplication->ReleaseFrame();throw;}check_hresult(duplication->ReleaseFrame());return result;}
+            DXGI_OUTDUPL_FRAME_INFO info{};com_ptr<IDXGIResource> resource;HRESULT hr=duplication->AcquireNextFrame(0,&info,resource.put());if(hr==DXGI_ERROR_WAIT_TIMEOUT)return unchanged();check_hresult(hr);int result=0;try{com_ptr<ID3D11Texture2D> texture;if(info.LastPresentTime.QuadPart)texture=resource.as<ID3D11Texture2D>();result=desktopFrame(texture.get(),info);}catch(...){duplication->ReleaseFrame();throw;}check_hresult(duplication->ReleaseFrame());return result;}
         if(window&&layout.refresh(*this,client,area,hdr?DirectXPixelFormat::R16G16B16A16Float:DirectXPixelFormat::B8G8R8A8UIntNormalized,[&](auto& replacement){
             auto token=replacement.FrameArrived([ready=frameReady](auto const&,auto const&){SetEvent(ready->handle);});
             pool.FrameArrived(frameToken);

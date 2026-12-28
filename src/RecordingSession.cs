@@ -94,7 +94,7 @@ public sealed class RecordingSession : IRecordingSession, IAudioInputControl, IA
         options.VideoEncoderOptions.Framerate=settings.Fps;
         options.VideoEncoderOptions.Quality=QualityOptions.WindowsQuality(settings.Quality);
         options.VideoEncoderOptions.IsFixedFramerate=settings.FixedFps;
-        options.VideoEncoderOptions.IsHardwareEncodingEnabled=settings.Hardware;
+        options.VideoEncoderOptions.IsHardwareEncodingEnabled=settings.Hardware&&!AmdHevcSize.AvoidAutomaticHardware(settings);
         options.VideoEncoderOptions.IsMp4FastStartEnabled=false;
         options.VideoEncoderOptions.Encoder=settings.Codec=="HEVC"?new H265VideoEncoder():new H264VideoEncoder();
         // Keep the known working video path; native AAC sink negotiation is no longer involved.

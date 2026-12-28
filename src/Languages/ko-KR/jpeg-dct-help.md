@@ -7,5 +7,3 @@ JPEG는 DCT(이산 코사인 변환)를 사용해 픽셀 블록을 압축에 적
 - **부동 소수점** · 소수점을 사용하는 방식입니다. 정밀 정수 방식과 결과는 대체로 비슷하며 처리 시간이 더 걸릴 수 있습니다.
 
 [libjpeg-turbo 사용 설명서](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.1/doc/usage.txt)
-
-* 파일명 : jpeg-dct-help.md

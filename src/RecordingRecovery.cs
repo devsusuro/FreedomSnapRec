@@ -233,6 +233,10 @@ internal static class RecordingRecovery
         return "";
     }
     static async Task<(double LastPts,double End)?> ReadTimeline(string file,string stream,CancellationToken ct)
+        =>(await ProbeTimeline(file,stream,ct).ConfigureAwait(false)).Timing;
+
+    // Keep diagnostics even if no packet has a usable timestamp.
+    static async Task<((double LastPts,double End)? Timing,string Error)> ProbeTimeline(string file,string stream,CancellationToken ct)
     {
         double first=double.PositiveInfinity,last=double.NegativeInfinity,end=double.NegativeInfinity;
         double? origin=null;
@@ -269,9 +273,9 @@ internal static class RecordingRecovery
         }
         var probe=await Run(ToolPaths.Ffprobe,["-v","error",..VideoInputOptions(file),"-select_streams",stream,"-show_entries",
             "packet=pts_time,duration_time:format=start_time","-of","compact=p=1:nk=0",file],ct,ReadLine).ConfigureAwait(false);
-        if(probe.Code!=0||!double.IsFinite(end))return null;
+        if(probe.Code!=0||!double.IsFinite(end))return(null,probe.Error);
         double start=origin??first;
-        return(last-start,end-start);
+        return((last-start,end-start),probe.Error);
     }
     static async Task RestoreWebcamBlackTail(string source,string file,double lastPts,double blank,CancellationToken ct)
     {
@@ -403,7 +407,7 @@ internal static class RecordingRecovery
             return AudioChannelLayout.FromProbe(layout.GetString(),channels);
         return channels is 1 or 2?AudioChannelLayout.Explicit(channels):null;
     }
-    static async Task<(AudioChannelLayout? Layout,int SampleRate,bool CanCopyAac,(long Frames,int Rate)? Timing)> InspectAudio(string file,CancellationToken ct)
+    static async Task<(AudioChannelLayout? Layout,int SampleRate,bool CanCopyAac,(long Frames,int Rate)? Timing,string? LosslessCodec)> InspectAudio(string file,CancellationToken ct)
     {
         var probe=await Run(ToolPaths.Ffprobe,["-v","error","-fflags","+discardcorrupt","-select_streams","a:0",
             "-read_intervals","%+#1","-show_entries",
@@ -430,7 +434,8 @@ internal static class RecordingRecovery
             frames>=0&&frames<=long.MaxValue/TimeSpan.TicksPerSecond&&
             tags.TryGetProperty(RecordingAudioInfo.ClockRateTag,out var clock)&&int.TryParse(clock.GetString(),out int rate)&&rate is >=22050 and <=48000)
             timing=(frames,rate);
-        return(layout,sampleRate,copy,timing);
+        string? lossless=stream.TryGetProperty("codec_name",out var name)?name.GetString() switch{"flac"=>"FLAC","pcm_s16le"=>"PCM",_=>null}:null;
+        return(layout,sampleRate,copy,timing,lossless);
 
         static bool StartsAtZero(JsonElement stream,JsonElement packet)
         {
@@ -458,6 +463,19 @@ internal static class RecordingRecovery
             return stream.TryGetProperty("tags",out var tags)&&tags.TryGetProperty(RecordingAudioInfo.AacBitrateTag,out var tag)&&
                 int.TryParse(tag.GetString(),out int kbps)&&kbps==RecoveryAacKbps;
         }
+    }
+    // PCM has no decoder errors, so packets lost to a damaged container would go
+    // unnoticed. Read the track alone: video container errors must not count here.
+    static async Task<bool> AudioContainerDamaged(string file,CancellationToken ct)
+    {
+        var probe=await Run(ToolPaths.Ffprobe,["-v","error","-select_streams","a:0","-count_packets",
+            "-show_entries","stream=nb_read_packets","-of","default=nw=1:nk=1",file],ct).ConfigureAwait(false);
+        return ContainerErrors(probe.Error);
+    }
+    static bool ContainerErrors(string log)
+    {
+        return log.Split('\n').Any(line=>line.TrimStart().StartsWith("[matroska,webm @",StringComparison.Ordinal)&&
+            !SourceEndedPrematurely(line));
     }
     static bool AudioInputDamaged(string log)
         =>log.Contains("Error submitting packet to decoder",StringComparison.OrdinalIgnoreCase)||
@@ -709,6 +727,9 @@ internal static class RecordingRecovery
             var audioOriginals=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             var audioRates=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
             string? copyableAudio=null;
+            // Device WAV files do not show which codec was selected, so use the
+            // saved choice. A live track identifies its own codec.
+            string? losslessCodec=info?.LosslessCodec;
             foreach(string wave in c.Files.Where(f=>f.EndsWith(".wav",StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(f=>f.EndsWith(".system.wav",StringComparison.OrdinalIgnoreCase)))
             {
@@ -724,12 +745,13 @@ internal static class RecordingRecovery
                         privateFiles.Add(readable);
                         WriteRepairedWave(input,copy,timing,ct);
                     }
-                    var (probedLayout,_,_,_)=await InspectAudio(readable,ct);
+                    var (probedLayout,_,_,_,_)=await InspectAudio(readable,ct);
                     var waveLayout=AudioChannelLayout.FromWaveFormatChunk(timing.Format)??probedLayout;
                     bool liveWave=wave.EndsWith(".source.audio.wav",StringComparison.OrdinalIgnoreCase);
                     long offset=liveWave&&info is {} liveInfo
                         ?(long)Math.Round((double)liveInfo.LiveOffsetFrames/liveInfo.SampleRate*timing.SampleRate)
                         :timing.OffsetFrames;
+                    if(liveWave)losslessCodec="PCM"; // Only live multichannel PCM uses this file.
                     audio.Add(new(readable,offset,timing.SampleRate,waveLayout));
                     audioDamaged|=timing.Truncated;
                     audioRates[readable]=timing.SampleRate;
@@ -743,13 +765,20 @@ internal static class RecordingRecovery
             {
                 try
                 {
-                    var (sourceLayout,sampleRate,canCopy,streamTiming)=await InspectAudio(compressed,ct);
+                    var (sourceLayout,sampleRate,canCopy,streamTiming,trackCodec)=await InspectAudio(compressed,ct);
                     var manifestTiming=info is {} known?(known.LiveOffsetFrames,known.SampleRate):((long,int)?)null;
                     if(manifestTiming is null&&streamTiming is null||manifestTiming is not null&&streamTiming is not null&&manifestTiming!=streamTiming)
                         WarnTiming(compressed);
                     var (offset,rate)=manifestTiming??streamTiming??(0L,0);
-                    if(video is not null&&await ReadTimeline(compressed,"a:0",ct) is {} source)
-                        audioEnds[compressed]=source.End+(offset==0?0:offset/(double)rate);
+                    if(video is not null)
+                    {
+                        var probe=await ProbeTimeline(compressed,"a:0",ct);
+                        audioDamaged|=ContainerErrors(probe.Error);
+                        if(probe.Timing is {} source)
+                            audioEnds[compressed]=source.End+(offset==0?0:offset/(double)rate);
+                    }
+                    else audioDamaged|=await AudioContainerDamaged(compressed,ct);
+                    losslessCodec=trackCodec;
                     audio.Add(new(compressed,offset,rate,sourceLayout));
                     audioRates[compressed]=sampleRate;
                     audioOriginals[compressed]=compressed;
@@ -780,8 +809,11 @@ internal static class RecordingRecovery
                 notes.Add(L.T("recovery.audioLayoutEstimated"));
                 layoutWarning=true;
             }
-            bool lossless=layout is {} expected&&!AudioChannelLayout.Supports("AAC",expected);
-            string extension=video is not null?".mkv":lossless?".wav":".m4a";
+            if(losslessCodec is not null&&(layout is not {} chosen||!AudioChannelLayout.Supports(losslessCodec,chosen)))losslessCodec=null;
+            // MKV does not keep PCM speaker positions beyond stereo. FLAC does.
+            if(losslessCodec=="PCM"&&video is not null&&layout is {NeedsRouting:true})losslessCodec="FLAC";
+            bool lossless=losslessCodec is not null||layout is {} expected&&!AudioChannelLayout.Supports("AAC",expected);
+            string extension=video is not null?".mkv":losslessCodec=="FLAC"?".flac":lossless?".wav":".m4a";
             using var newOutput=retryRaw?null:OutputNames.Reserve(folder,"recovered_","yyyyMMdd_HHmmss",3,extension);
             var output=fallbackOutput??newOutput!;
             using var staged=new StagedRecordingOutput(output,CreateTemporaryFile(folder,extension+".partial"));
@@ -1033,7 +1065,9 @@ internal static class RecordingRecovery
                     }
                     RecordingAudioTrack.MapPcm(args,audio,first:video is null?0:1,output:layout,allowLayoutGuess:true,sampleRate:rate);
                     args.AddRange(["-ar",rate.ToString(CultureInfo.InvariantCulture)]);
-                    if(lossless)
+                    if(losslessCodec=="FLAC")args.AddRange(["-c:a","flac","-sample_fmt","s16"]);
+                    else if(losslessCodec=="PCM")args.AddRange(["-c:a","pcm_s16le"]);
+                    else if(lossless)
                     {
                         string codec=video is null?"pcm_s24le":layout?.Channels>8?"wavpack":"flac";
                         args.AddRange(["-c:a",codec]);
@@ -1047,7 +1081,7 @@ internal static class RecordingRecovery
                     if(layout is {} outputLayout)args.AddRange(["-ch_layout",outputLayout.Argument]);
                     if(extension==".wav")args.AddRange(["-rf64","auto"]);
                 }
-                args.AddRange(["-f",video is not null?"matroska":extension==".wav"?"wav":"mp4",staged.Path]);
+                args.AddRange(["-f",video is not null?"matroska":extension switch{".wav"=>"wav",".flac"=>"flac",_=>"mp4"},staged.Path]);
                 // Decode the source audio in the same demux pass that copies
                 // its packets. Only publish the copy after strict decoding succeeds.
                 if(copy)args.AddRange(["-map","1:a:0","-c:a","pcm_f32le","-f","null","-"]);

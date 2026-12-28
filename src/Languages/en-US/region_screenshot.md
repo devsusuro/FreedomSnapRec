@@ -18,5 +18,3 @@ Crosshairs, the magnifier, and the selection border are excluded from the saved 
 
 **Adjustable settings**
 Change the initial repeat delay and subsequent repeat interval in Settings (gear icon) → Screenshot.
-
-File: region_screenshot.md

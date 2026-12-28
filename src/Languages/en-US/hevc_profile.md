@@ -10,6 +10,6 @@ Other supported formats select the required profile automatically. 4:2:2 and 4:4
 - 4:4:4 / 10-bit: Main 4:4:4 10
 Profile selection is then locked while preserving the normal Auto/Main preference.
 
-Apply and recording initialization verify profile, chroma and bit depth. Reset restores this H265 draft to Auto / 4:2:0 / 8-bit / B-frames 0 and takes effect after Apply; H264 settings are unaffected.
+AMD H265 requires at least 256×128 pixels after even-size padding. Smaller sizes can hang the AMD graphics driver, so neither checks nor recording are started. In automatic encoding, PCs with an AMD GPU do not use the GPU for H265 video below this size.
 
-File: hevc_profile.md
+Apply and recording initialization verify profile, chroma and bit depth. Reset restores this H265 draft to Auto / 4:2:0 / 8-bit / B-frames 0 and takes effect after Apply; H264 settings are unaffected.

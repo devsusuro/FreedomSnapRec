@@ -25,5 +25,3 @@ H.264·HEVC에서 ‘범위 지정’ 선택 시 지정한 QP값-4(최소1)를 �
 - HEVC — x265, AMD AMF, NVIDIA NVENC. 최솟값 0은 NVIDIA 및 x265의 HLG·HDR10+ 조합에서 지원합니다.
 - VP9 — libvpx-vp9. 최솟값은 1입니다.
 - AV1 — libaom-av1, SVT-AV1. libaom-av1은 저지연 모드를 끄면 최솟값 0을 지정할 수 있습니다.
-
-* 파일명: qp_control_mode.md

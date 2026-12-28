@@ -25,8 +25,13 @@ internal static class GpuInventory
         internal bool HasAmd=>Adapters.Any(a=>a.VendorId==0x1002);
     }
     static readonly Lazy<Task<Result>> detection=new(()=>Task.Run(Enumerate));
-    internal static Task<Result> Detection=>detection.Value;
-    internal static bool HasAmd=>detection.IsValueCreated&&detection.Value.IsCompletedSuccessfully&&detection.Value.Result.HasAmd;
+    static Task<Result>? refreshed;
+    internal static Task<Result> Detection=>Volatile.Read(ref refreshed)??detection.Value;
+    internal static bool HasAmd=>detection.IsValueCreated&&Detection.IsCompletedSuccessfully&&Detection.Result.HasAmd;
+    internal static bool Changed(Result previous,Result next)=>next.Error is null&&
+        (previous.Error is not null||!previous.Adapters.SequenceEqual(next.Adapters));
+    // Publish only complete inventories. Never expose a pending refresh to synchronous readers.
+    internal static void Publish(Result next)=>Volatile.Write(ref refreshed,Task.FromResult(next));
     [DllImport("dxgi.dll",ExactSpelling=true)]
     static extern int CreateDXGIFactory1(ref Guid riid,out IntPtr factory);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
@@ -77,6 +82,50 @@ internal static class GpuInventory
 
 public sealed partial class MainForm
 {
+    bool gpuChangePending;
+    Task<bool>? gpuRefresh;
+
+    // Coalesce Windows device/display notifications. USB changes must not launch FFmpeg.
+    async void PollGpuChanges()
+    {
+        if(!gpuChangePending||TargetBusy||preparingRecording||closingMain)return;
+        try{await RefreshGpuInventoryAsync();}
+        catch(Exception error)when(error is ArgumentException or IOException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or TimeoutException or UnauthorizedAccessException or NotSupportedException)
+        {
+            System.Diagnostics.Debug.WriteLine(error);
+        }
+    }
+
+    Task<bool> RefreshGpuInventoryAsync()
+    {
+        if(gpuRefresh is {IsCompleted:false})return gpuRefresh;
+        return gpuRefresh=RefreshGpuInventoryCoreAsync();
+    }
+
+    async Task<bool> RefreshGpuInventoryCoreAsync()
+    {
+        bool valid;
+        do
+        {
+            gpuChangePending=false;
+            var previous=await GpuInventory.Detection;
+            var next=await Task.Run(GpuInventory.Enumerate);
+            if(IsDisposed||Disposing||closingMain)return false;
+            valid=next.Error is null;
+            if(!GpuInventory.Changed(previous,next))continue;
+            GpuInventory.Publish(next);
+            Ffv1VulkanDevices.InvalidateDeviceList();
+            submittedPreflightKey=null;
+            advancedWarmupTarget=null;
+            if(!NoRecording)StartFfv1GpuDiscovery();
+            else ffv1DiscoveryDeferred=true;
+            RefreshGpuCodecLabel();
+            UpdateEncoderChoice();
+        }while(gpuChangePending);
+        return valid;
+    }
+
     void InitializeGpuDetection()
     {
         var detection=GpuInventory.Detection;

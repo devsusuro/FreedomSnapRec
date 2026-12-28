@@ -55,6 +55,4 @@ Ut Video also stores every frame as a keyframe, so interval controls are disable
 Files can be large and increase CPU, memory, and storage load. **Lossless means preserving the pixel values supplied to the encoder in the selected format; it does not guarantee recording without missed capture frames.** Encoder queues and skipped-frame notices work as before.
 
 **└ Audio and tools**
-Lossless applies to video. Audio follows the selected audio codec: MKV supports AAC, Opus, MP3, and PCM; AVI supports AAC, MP3, and PCM. AAC, Opus, and MP3 audio remain lossy even when the video is lossless. The current FFmpeg ffv1, ffv1_vulkan, and utvideo encoders are used. Playback/editing software must also support the codec.
-
-File: video_codec.md
+Lossless applies to video. Audio follows the selected audio codec: MKV supports AAC, Opus, MP3, FLAC, and PCM; AVI supports AAC, MP3, and PCM. AAC, Opus, and MP3 audio remain lossy even when the video is lossless. The current FFmpeg ffv1, ffv1_vulkan, and utvideo encoders are used. Playback/editing software must also support the codec.

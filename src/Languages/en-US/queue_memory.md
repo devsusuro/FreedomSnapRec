@@ -9,5 +9,3 @@ At a limit of 128 MB, FHD fits 16 SDR or 8 HDR frames. UHD fits 4 SDR or 2 HDR f
 If one frame cannot fit, the program reports this before saving or recording. Increase the limit or reduce the area. Automatic does not silently exceed the limit.
 
 This is not a total RAM or GPU VRAM limit. Capture and processing buffers use additional memory. Increasing it cannot resolve sustained encoding throughput shortages.
-
-File: queue_memory.md

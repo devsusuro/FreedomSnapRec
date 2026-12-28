@@ -25,12 +25,31 @@ internal static class MarkdownHelpTests
             if(!help.Read("test","").StartsWith("**new**\r\n"))throw new Exception("MD priority");
             File.WriteAllText(Path.Combine(folder,"test.md"),"edited");if(help.Read("test","")!="edited")throw new Exception("Cached help");
         });
+        foreach(var lang in new[]{"ko-KR","en-US"})Check(lang+" help filename footer",()=>
+        {
+            L.Load(lang);using var service=new HelpService();
+            string footer="\n\n\n* "+(lang=="ko-KR"?"파일명":"Filename")+" : ";
+            foreach(var file in Directory.GetFiles(L.DirectoryPath).Where(p=>Path.GetExtension(p) is ".md" or ".txt"))
+            {
+                string name=Path.GetFileName(file);
+                string content=name=="about.txt"?HelpService.ReadProgramInfo(file,true):service.ReadForDialog(Path.GetFileNameWithoutExtension(file),"");
+                string expected=File.ReadAllText(file).TrimEnd('\r','\n').ReplaceLineEndings("\n")+footer+name;
+                if(content.ReplaceLineEndings("\n")!=expected)throw new Exception(name);
+                using var box=HelpService.CreateHelpText(content);
+                if(!box.Text.ReplaceLineEndings("\n").EndsWith(footer+name))throw new Exception("Render "+name);
+            }
+            string folder=Path.Combine(directory,lang);Directory.CreateDirectory(folder);
+            using var custom=new HelpService(folder);
+            File.WriteAllText(Path.Combine(folder,"example.txt"),"Body\n\nFile: example.txt\n");
+            if(custom.ReadForDialog("example","").ReplaceLineEndings("\n")!="Body"+footer+"example.txt")throw new Exception("Legacy footer");
+            if(custom.ReadForDialog("missing","").ReplaceLineEndings("\n").Contains(footer))throw new Exception("Missing file");
+        });
         foreach(var code in new[]{"ko-KR","en-US"})Check(code+": all help renders / preview",()=>
         {
             L.Load(code);using var help=new HelpService();
             var folder=L.DirectoryPath;var files=Directory.GetFiles(folder,"*.md");
-            if(files.Length!=31||Directory.GetFiles(folder,"*.txt").Length!=0)throw new Exception("Incomplete migration");
-            foreach(var path in files){using var box=HelpService.CreateHelpText(File.ReadAllText(path));if(box.Text.Contains("**"))throw new Exception("Raw bold markers: "+path);box.Select(0,1);if(box.SelectionFont?.Bold!=true)throw new Exception("Missing title: "+path);}
+            if(files.Length<92||!File.Exists(Path.Combine(folder,"about.txt")))throw new Exception("Incomplete migration");
+            foreach(var path in files){using var box=HelpService.CreateHelpText(File.ReadAllText(path));if(box.Text.Contains("**"))throw new Exception("Raw bold markers: "+path);box.Select(0,1);if(System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(path),@"^(#{1,6} |\*\*)")&&box.SelectionFont?.Bold!=true)throw new Exception("Missing title: "+path);}
             string doc=help.Read("hardware_encoding","");
             using var form=new Form{Size=new Size(720,620),Text=code};var text=HelpService.CreateHelpText(doc);form.Controls.Add(text);form.Show();Application.DoEvents();
             using var bmp=new Bitmap(form.Width,form.Height);form.DrawToBitmap(bmp,new Rectangle(Point.Empty,form.Size));bmp.Save(Path.Combine(directory,code+"-help.png"));form.Close();

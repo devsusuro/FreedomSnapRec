@@ -14,14 +14,25 @@ internal sealed class EncoderPreflight
     internal EncoderPreflight(Func<Settings,Task>? check=null)
     {this.check=check??DirectEncoderOptions.Check;}
 
-    internal static string Identity(Settings s)=>Identity(s,true);
-    internal static string Identity(Settings s,bool includeLibraries)
+    // Only compare UI edits on the 200 ms tick. Never use this key to reuse a probe.
+    internal static string PollKey(Settings s)
+    {
+        if(!Ffv1VulkanOptions.Uses(s))return BuildKey(s,checkFiles:false);
+        // Building the real command resolves a runtime index and may launch FFmpeg.
+        // Compare the saved key and normalized FFV1 controls only, including default GPU.
+        return JsonSerializer.Serialize(new{s.ToolsFolder,s.Area.Width,s.Area.Height,s.Fps,s.FixedFps,
+            s.Container,s.Codec,s.DirectEncoder,s.Ffv1VulkanDevice,Options=Ffv1AdvancedOptions.Identity(s)});
+    }
+    internal static string Identity(Settings s)=>BuildKey(s,checkFiles:true);
+    static string BuildKey(Settings s,bool checkFiles)
     {
         KeyframeOptions.Validate(s);
-        var tool=new FileInfo(ToolPaths.For(s,"ffmpeg.exe"));
+        var tool=checkFiles?new FileInfo(ToolPaths.For(s,"ffmpeg.exe")):null;
         // Derive identity from actual encoder options, not a manually maintained subset.
-        return JsonSerializer.Serialize(new{Tool=includeLibraries?X265Availability.Identity(tool.FullName):tool.FullName,Length=tool.Exists?tool.Length:0,Stamp=tool.Exists?tool.LastWriteTimeUtc.Ticks:0,
+        return JsonSerializer.Serialize(new{Tool=tool is null?s.ToolsFolder:X265Availability.Identity(tool.FullName),
+            Length=tool?.Exists==true?tool.Length:0,Stamp=tool?.Exists==true?tool.LastWriteTimeUtc.Ticks:0,
             s.Area.Width,s.Area.Height,s.Fps,s.Container,s.Codec,s.DirectEncoder,s.DirectGpuDevice,
+            VulkanKey=Ffv1VulkanOptions.Uses(s)?s.Ffv1VulkanDevice:null,
             Normal=DirectEncoderOptions.Build(s)});
     }
     internal Task<Prepared> Get(Settings settings)

@@ -7,5 +7,3 @@ Selects the effort spent on compression, separately from quality/QP. Slower sett
 - Compression priority: quality
 
 These settings apply to direct AMD AV1 recording. See the corresponding Encoding speed / compression efficiency help for NVIDIA, Intel and software encoders.
-
-File: av1_amf_quality.md

@@ -9,5 +9,3 @@ Recording initialization checks actual output at the selected resolution/setting
 After GPU detection, the app checks candidates for the selected codec one at a time in the background. It starts with the selected encoder and then checks the other encoders for that codec. A selection change replaces the pending checks once the running check finishes. Completed results are reused when the test conditions match. Apply and recording initialization validate the actual settings.
 
 H.264 with x264 or NVIDIA also supports B-frames in HDR10, HLG and HDR10+. Fixed QP zero uses zero B-frames with x264 or 0–3 with NVIDIA. H.264 HDR10+ uses MKV.
-
-File: advanced_bframes.md

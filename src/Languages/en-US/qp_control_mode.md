@@ -25,5 +25,3 @@ The calculated range is displayed when the checkbox is off. Turn it on to set th
 - HEVC — x265, AMD AMF, and NVIDIA NVENC. A minimum of 0 is available with NVIDIA and with x265 in HLG or HDR10+.
 - VP9 — libvpx-vp9. The minimum is 1.
 - AV1 — libaom-av1, SVT-AV1. libaom-av1 supports a minimum of 0 with low latency turned off.
-
-* File: qp_control_mode.md

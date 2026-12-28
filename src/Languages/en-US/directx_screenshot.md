@@ -14,5 +14,3 @@ If an HDR recording connection is already open, or HDR is enabled in the selecte
 Capture may fail if a minimized game stops rendering, or permissions, protection features, overlays or the game's implementation prevent connection. It never substitutes a desktop screenshot. The most recently presented frame is used, so a game that has stopped rendering may produce an unchanged image. If no frame is received from certain DirectDraw games, SnapRec tries Windows window capture of the same foreground window.
 
 Automatic detection verifies target frames when recording is requested. Switching to another application while idle does not install a hook DLL. DirectX hooking is currently unavailable for applications with hardware-enforced stack protection (CET); use window or display capture instead.
-
-directx_screenshot.md

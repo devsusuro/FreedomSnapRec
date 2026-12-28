@@ -12,5 +12,3 @@ While you enter a shortcut, the existing global recording shortcuts are temporar
 Webcam and text display can use the same shortcut as Mouse effects display. If global shortcut overlap is disabled and another instance or program has registered the key, a registration failure notice appears. Use the main window button for that function or assign a different key.
 
 Shortcut fields that fail registration at startup turn orange, RGB(255,158,62). A single notice lists the failed shortcuts at startup, and those failures are not reported again during the session. A newly assigned shortcut that fails registration is reported separately. Successful registration or clearing restores the original background. If you enter a shortcut that is already assigned, the new assignment is rejected and the existing field is highlighted. Clear the existing shortcut before assigning it again. Press Space to close registration failure and conflict notices. Windows-reserved keys and keys taken by other programs can cause registration failures.
-
-File: hotkeys.md

@@ -7,6 +7,8 @@ internal class AppComboBox : ComboBox
     internal static readonly Color DisabledBackground=Color.FromArgb(128,128,128);
     IntPtr disabledBrush,listBrush;int brushColor=int.MinValue,listBrushColor=int.MinValue;bool refreshingLabels;
     internal Func<object,bool>? ItemEnabled;
+    // A stored but disconnected device may remain selected, never newly selected.
+    internal Func<object,bool>? KeepUnavailableSelection;
     internal Func<object,bool>? UseDisabledItemBackground;
     int acceptedIndex=-1;bool restoringSelection;
     bool IsItemSelectable(int index)=>index>=0&&index<Items.Count&&(ItemEnabled?.Invoke(Items[index]!)??true);
@@ -36,10 +38,11 @@ internal class AppComboBox : ComboBox
     internal void RefreshItemLabels(){int index=SelectedIndex;refreshingLabels=true;try{RefreshItems();if(SelectedIndex!=index)SelectedIndex=index;}finally{refreshingLabels=false;}Invalidate();}
     protected override void OnSelectedIndexChanged(EventArgs e)
     {
-        if(restoringSelection)return;
+        if(restoringSelection||refreshingLabels&&KeepUnavailableSelection is not null)return;
         if(ItemEnabled is not null&&SelectedIndex>=0&&!IsItemSelectable(SelectedIndex))
         {
-            int next=IsItemSelectable(acceptedIndex)?acceptedIndex:Enumerable.Range(0,Items.Count).FirstOrDefault(IsItemSelectable,-1);
+            bool retain=acceptedIndex>=0&&acceptedIndex<Items.Count&&KeepUnavailableSelection?.Invoke(Items[acceptedIndex]!)==true;
+            int next=retain||IsItemSelectable(acceptedIndex)?acceptedIndex:Enumerable.Range(0,Items.Count).FirstOrDefault(IsItemSelectable,-1);
             restoringSelection=true;try{SelectedIndex=next;}finally{restoringSelection=false;}
             acceptedIndex=next;Invalidate();return;
         }

@@ -2,6 +2,7 @@
 public sealed partial class MainForm
 {
     bool normalizingAudio;
+    (string Chosen,string Lowered)? loweredBitrate;
     Label pcmDepth=null!;
     FlowLayoutPanel audioFormatRow=null!;
     void ApplyContainerAudioDefault()
@@ -13,6 +14,13 @@ public sealed partial class MainForm
     {
         pcmDepth=new Label{Text="16 bit",AutoSize=false,Width=60,Height=32,Margin=new Padding(3,3,3,0),TextAlign=ContentAlignment.MiddleLeft};
         inputs["Bitrate"].Parent!.Controls.Add(pcmDepth);
+        var bitrate=(ComboBox)inputs["Bitrate"];
+        // A manual change supersedes the remembered rate even if the user later returns to 192.
+        bitrate.SelectedIndexChanged+=(_,_)=>
+        {
+            if(!normalizingAudio&&!changingLanguage&&bitrate.SelectedItem is string&&S("AudioCodec")=="Opus")
+                loweredBitrate=null;
+        };
         foreach(string key in new[]{"AudioCodec","SampleRate","Bitrate","Channels"})((ComboBox)inputs[key]).SelectedIndexChanged+=(_,_)=>NormalizeAudioChoices();
         InitializeAudioChoiceButtons("AudioCodec");
         var channels=(AppComboBox)inputs["Channels"];
@@ -71,7 +79,7 @@ public sealed partial class MainForm
         void FitRate()
         {
             // Both rows are 570 px wide and their rightmost buttons have a 3 px right margin.
-            // PCM replaces the bitrate editor in the same space.
+            // PCM and FLAC replace the bitrate editor in the same space.
             int bitrateWidth=bitrateLabel.Width+bitrate.Width+bitrate.Margin.Horizontal;
             int remaining=audioFormatRow.ClientSize.Width-bitrateWidth-channelGroup.Width
                 -bitrateGroup.Margin.Horizontal-rateGroup.Margin.Horizontal-channelGroup.Margin.Horizontal
@@ -93,7 +101,7 @@ public sealed partial class MainForm
             var button=new RadioButton
             {
                 Text=value.GetItemText(option),Tag=option,Appearance=Appearance.Button,
-                TextAlign=ContentAlignment.MiddleCenter,Size=new Size(82,32),
+                TextAlign=ContentAlignment.MiddleCenter,Size=new Size(72,32),
                 Margin=new Padding(1,3,3,3),
                 Font=value.Font,Checked=Equals(value.SelectedItem,option)
             };
@@ -133,17 +141,31 @@ public sealed partial class MainForm
             if(!AudioEncodingOptions.SupportsRate(selected,int.Parse(S("SampleRate"))))rate.SelectedItem="48000";
             string prior=bitrate.SelectedItem?.ToString()??AudioEncodingOptions.DefaultBitrate.ToString();var choices=AudioEncodingOptions.BitrateChoices(selected);
             if(!bitrate.Items.Cast<string>().SequenceEqual(choices))
-            {bitrate.BeginUpdate();try{bitrate.Items.Clear();bitrate.Items.AddRange(choices);bitrate.SelectedItem=choices.Contains(prior)?prior:AudioEncodingOptions.DefaultBitrate.ToString();}finally{bitrate.EndUpdate();}}
+            {
+                // Opus has no 256 or 320 kbps. Restore that choice afterwards unless the user picked another one.
+                string next=prior;
+                if(!choices.Contains(prior))
+                {
+                    next=choices.MinBy(choice=>Math.Abs(int.Parse(choice)-int.Parse(prior)))!;
+                    loweredBitrate=(prior,next);
+                }
+                else
+                {
+                    if(loweredBitrate is {} lowered&&lowered.Lowered==prior&&choices.Contains(lowered.Chosen))next=lowered.Chosen;
+                    loweredBitrate=null;
+                }
+                bitrate.BeginUpdate();try{bitrate.Items.Clear();bitrate.Items.AddRange(choices);bitrate.SelectedItem=next;}finally{bitrate.EndUpdate();}
+            }
             bool CanSelectBitrate(object item)=>AudioEncodingOptions.SupportsBitrate(S("AudioCodec"),
                 int.Parse(S("SampleRate")),AudioChannelLayout.Count(S("Channels")),int.Parse(item.ToString()!));
             bitrate.ItemEnabled=CanSelectBitrate;
             int current=int.Parse(S("Bitrate"));
             if(!CanSelectBitrate(current))
                 bitrate.SelectedItem=bitrate.Items.Cast<string>().Where(CanSelectBitrate).OrderBy(x=>Math.Abs(int.Parse(x)-current)).First();
-            bool pcm=selected=="PCM";
-            bitrate.Parent!.Controls.OfType<Label>().First().Text=L.T(pcm?"audio.pcmDepth":"ui.044");
-            bitrate.Visible=!pcm;
-            pcmDepth.Visible=pcm;
+            bool fixedDepth=AudioEncodingOptions.Lossless(selected);
+            bitrate.Parent!.Controls.OfType<Label>().First().Text=L.T(fixedDepth?"audio.pcmDepth":"ui.044");
+            bitrate.Visible=!fixedDepth;
+            pcmDepth.Visible=fixedDepth;
             codec.Invalidate();rate.Invalidate();bitrate.Invalidate();channelBox.Invalidate();
         }
         finally{normalizingAudio=false;RefreshAudioChoiceButtons();}

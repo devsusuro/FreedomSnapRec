@@ -7,5 +7,3 @@
 - 압축 효율 우선: quality
 
 이 항목은 AMD AV1 직접 선택에 적용됩니다. NVIDIA·Intel 및 소프트웨어 인코더는 각 인코더의 ‘인코딩 속도 / 압축 효율’ 도움말을 참고하세요.
-
-파일: av1_amf_quality.md

@@ -109,7 +109,7 @@ internal sealed class Ffv1AdvancedForm:Form
     {
         if(AdvancedRecordingDraft.TryAcceptRecording(this))return;
         if(validating)return;var draft=AdvancedRecordingDraft.ReadCurrent(this);validating=true;apply.Enabled=Reset.Enabled=slices.Enabled=coder.Enabled=context.Enabled=crc.Enabled=gpuDepth.Enabled=false;RefreshHdrControls();status.Text=L.T("advanced.checking");
-        try{if(HdrFfv1Options.Enabled(draft))await HdrFfv1Options.Check(draft);else await EncoderPreflight.Shared.Resolve(draft);if(IsDisposed||Disposing||!Visible)return;Result=draft;AdvancedRecordingDraft.AcceptValidated(this,draft);DialogResult=DialogResult.OK;}
+        try{if(HdrFfv1Options.Enabled(draft))await HdrFfv1Options.Check(draft);else await Task.Run(()=>EncoderPreflight.Shared.Resolve(draft));if(IsDisposed||Disposing||!Visible)return;Result=draft;AdvancedRecordingDraft.AcceptValidated(this,draft);DialogResult=DialogResult.OK;}
         catch(Exception e){if(!IsDisposed&&!Disposing&&Visible){status.Text=L.T("advanced.failed");HelpService.ShowText(this,L.T("ffv1.title"),e.Message);}}
         finally{if(!IsDisposed&&!Disposing){validating=false;apply.Enabled=Reset.Enabled=slices.Enabled=coder.Enabled=context.Enabled=crc.Enabled=gpuDepth.Enabled=true;RefreshHdrControls();}}
     }

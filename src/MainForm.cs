@@ -78,7 +78,12 @@ public sealed partial class MainForm : Form
                 if(previous.Size!=r.Size)activeEncoderSettings?.RefreshWebcamRecordingTarget();
             }
             catch(Exception e){area.SetArea(previous);SetStatus(e.Message,L.T("ui.007"),true);}
-        };area.PauseRequested+=()=>Try(()=>{if(session?.Active==true&&!session.Finalizing){session.TogglePause();UpdateRecordingVisual();}});area.RecordRequested+=()=>ToggleRecording();area.ScreenshotRequested+=RequestScreenshot;area.DrawingToggleRequested+=()=>{if(inputs.TryGetValue("Drawing",out var drawing)&&drawing.Enabled)((SourceToggle)drawing).Checked=!((SourceToggle)drawing).Checked;};
+        };
+        area.NoRecordingRequested+=()=>
+        {
+            if(CanCloseArea)Try(SelectNoRecording);
+        };
+        area.PauseRequested+=()=>Try(()=>{if(session?.Active==true&&!session.Finalizing){session.TogglePause();UpdateRecordingVisual();}});area.RecordRequested+=()=>ToggleRecording();area.ScreenshotRequested+=RequestScreenshot;area.DrawingToggleRequested+=()=>{if(inputs.TryGetValue("Drawing",out var drawing)&&drawing.Enabled)((SourceToggle)drawing).Checked=!((SourceToggle)drawing).Checked;};
         var sourceRow=Row("");
         InitializeTargetMenu(sourceRow);
         foreach(var (key,title,value) in new[]{("Cursor","ui.038",settings.Cursor),("SystemAudio","ui.039",settings.SystemAudio),("Microphone","ui.040",settings.Microphone)})
@@ -235,7 +240,7 @@ public sealed partial class MainForm : Form
     void ApplyLanguageText()
     {
         changingLanguage=true;
-        Text=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.0.3");
+        Text=L.T("main.windowTitle",Path.GetFileName(settings.ConfigPath),"1.1.0");
         SuspendLayout();panel.SuspendLayout();
         foreach(var (control,keys) in localizedControls){if(keys.Text is not null)control.Text=L.T(keys.Text);if(keys.Accessible is not null)control.AccessibleName=L.T(keys.Accessible);}
         foreach(var combo in inputs.Values.OfType<ComboBox>().Where(c=>c is not QualityPicker))
@@ -651,7 +656,7 @@ public sealed partial class MainForm : Form
         recordingStartAfterScreenshot=null;
         if(game is {} request&&!AutoGameReadyForRecording(skipDelay,request))return;
         ResolveDynamicRecordingTarget();if(RestoreMissingTargetWindow())return;
-        if(direct.Checked&&EffectiveMode!="소리만"&&settings.CaptureTarget!="Webcam"&&FailedFfv1Device)
+        if(direct.Checked&&EffectiveMode!="소리만"&&settings.CaptureTarget!="Webcam"&&FailedFfv1Device&&!gpuChangePending&&gpuRefresh is not {IsCompleted:false}&&Ffv1VulkanDevices.IsCurrent(settings,ffv1GpuDiscovery))
         {
             SetStatus(L.T("ffv1.vulkanProbeFailed",CurrentDirectEncoder),showDialog:false);
             return;
@@ -665,7 +670,7 @@ public sealed partial class MainForm : Form
         ClearRecordingWarning();
         // Webcam-only preparation can invoke FFmpeg before a session is constructed.
         if(RecordingSessionFactory is null)ToolPaths.EnsureAvailable(settings);
-        preparingRecording=true;
+        preparingRecording=true;RefreshAreaCaptionActions();
         AdvancedRecordingDraft? openDraft=null;
         Settings? previousAdvanced=null;
         EncoderSettingsForm.FileNameDraft? previousFileNames=null;
@@ -681,7 +686,18 @@ public sealed partial class MainForm : Form
                 if(EffectiveMode!="화면만" && (B("SystemAudio")||B("Microphone")))
                     X265Availability.RequireAudio(settings.CaptureTarget=="Audio"?settings.AudioCodec:S("AudioCodec"),audioSupport);
             }
-            // Resolve the current UI selection before opening the webcam or allocating output paths.
+            // Resolve the selected device before opening the webcam or allocating output paths.
+            async Task VerifyRecordingGpu()
+            {
+                if(RecordingSessionFactory is not null||!direct.Checked||EffectiveMode=="소리만"||settings.CaptureTarget=="Webcam")return;
+                var choice=CurrentDirectEncoder;
+                if(S("Codec")=="FFV1"&&choice.Id=="Vulkan"&&settings.Ffv1VulkanDevice.Length>0)
+                    await PrepareVulkanDeviceForRecording();
+                else if(choice.Id is "AMD" or "NVIDIA" or "Intel"&&choice.DeviceKey is not null&&
+                    !await RefreshGpuInventoryAsync())throw new IOException(L.T("encoder.deviceDetecting"));
+            }
+            await VerifyRecordingGpu();
+            if(closingMain||Disposing||IsDisposed||SelectionChanged())return;
             if(RecordingSessionFactory is null && softwareHevcSelectable)
             {
                 var support=await X265Availability.ForRecording(settings);
@@ -726,6 +742,9 @@ public sealed partial class MainForm : Form
                 }
                 if(!CanRecordWithMenuOpen||activeEncoderSettings?.ToolsUpdating==true)return;
             }
+            // A display change may have arrived while releasing the camera or checking tools.
+            if(gpuChangePending)await VerifyRecordingGpu();
+            if(closingMain||Disposing||IsDisposed)return;
             // Audio/encoder checks and camera release can all yield to the UI.
             // Never substitute the foreground window at the end of those waits.
             if(SelectionChanged())return;
@@ -863,9 +882,11 @@ public sealed partial class MainForm : Form
     void Try(Action action){try{action();}catch(Exception e){SetStatus(e.Message,L.T("ui.105"),true);}}
     protected override void WndProc(ref System.Windows.Forms.Message m)
     {
+        // WM_DISPLAYCHANGE / WM_DEVICECHANGE. Check the actual adapter list after the message burst.
+        if(m.Msg is 0x007E or 0x0219)gpuChangePending=true;
         if(m.Msg==0x001C)UpdatePrintScreenActivation(m.WParam!=IntPtr.Zero); // WM_ACTIVATEAPP
         if(HandleMoveOnlyOwnerMessage(ref m))return;
-        if(m.Msg==ObservedKeyMessage){HandleObservedKey(m.WParam.ToInt32(),m.LParam.ToInt32());return;}if(m.Msg==0x219)QueueWebcamRefresh();if(m.Msg==0x312&&!settings.AllowOverlappingHotkeys&&!settings.PassGlobalHotkeys&&hotkeys.Contains(m.WParam.ToInt32()))ShortcutMenuMask.SuppressAlt((uint)(m.LParam.ToInt64()&0xFFFF));if(m.Msg==0x312&&CanInvokeGlobalShortcut(m.WParam.ToInt32())){switch(m.WParam.ToInt32()){case 1:ToggleRecording();break;case 2:Try(()=>{session?.TogglePause();UpdateRecordingVisual();});break;case 3:ToggleArea();break;case 4:RequestScreenshot();break;case 5:RequestIndependentScreenshot(false);break;case 6:RequestIndependentScreenshot(true);break;case 7:RequestActiveWindowScreenshot();break;case 19:ToggleWebcamLivePreview();break;case 20:ToggleMouseEffectDisplay();break;case SharedOverlayPreviewShortcutId:ToggleMouseEffectDisplay();ToggleWebcamLivePreview();break;case 21:InvokeGlobalTargetAction(11);break;case 23:InvokeGlobalTargetAction(12);break;case 24:InvokeGlobalTargetAction(13);break;case 25:InvokeGlobalTargetAction(14);break;case 26:InvokeGlobalTargetAction(15);break;case 27:InvokeGlobalTargetAction(16);break;case 29:InvokeGlobalTargetAction(17);break;case 32:InvokeGlobalTargetAction(18);break;case 33:InvokeGlobalTargetAction(19);break;case 34:InvokeGlobalTargetAction(20);break;case NoRecordingShortcutId:InvokeGlobalTargetAction(21);break;case FullScreenScreenshotShortcutId:RequestFullScreenScreenshot();break;case DirectXScreenshotShortcutId:RequestDirectXScreenshot();break;case RegionCropShortcutId:RequestRegionCropScreenshot();break;default:if(m.WParam.ToInt32() is >=8 and <=18)InvokeGlobalTargetAction(m.WParam.ToInt32()-8);break;}}base.WndProc(ref m);}
+        if(m.Msg==ObservedKeyMessage){HandleObservedKey(m.WParam.ToInt32(),m.LParam.ToInt32());return;}if(m.Msg==0x219)QueueWebcamRefresh();if(m.Msg==0x312&&!settings.AllowOverlappingHotkeys&&!settings.PassGlobalHotkeys&&hotkeys.Contains(m.WParam.ToInt32()))ShortcutMenuMask.SuppressAlt((uint)(m.LParam.ToInt64()&0xFFFF));if(m.Msg==0x312&&CanInvokeGlobalShortcut(m.WParam.ToInt32())){switch(m.WParam.ToInt32()){case 1:ToggleRecording();break;case 2:Try(()=>{session?.TogglePause();UpdateRecordingVisual();});break;case 3:ToggleArea();break;case 4:RequestScreenshot();break;case 5:RequestIndependentScreenshot(false);break;case 6:RequestIndependentScreenshot(true);break;case 7:RequestActiveWindowScreenshot();break;case 19:ToggleWebcamLivePreview();break;case 20:ToggleMouseEffectDisplay();break;case SharedOverlayPreviewShortcutId:ToggleMouseEffectDisplay();ToggleWebcamLivePreview();break;case 21:InvokeGlobalTargetAction(11);break;case 23:InvokeGlobalTargetAction(12);break;case 24:InvokeGlobalTargetAction(13);break;case 25:InvokeGlobalTargetAction(14);break;case 26:InvokeGlobalTargetAction(15);break;case 27:InvokeGlobalTargetAction(16);break;case 29:InvokeGlobalTargetAction(17);break;case 32:InvokeGlobalTargetAction(18);break;case 33:InvokeGlobalTargetAction(19);break;case 34:InvokeGlobalTargetAction(20);break;case NoRecordingShortcutId:InvokeGlobalTargetAction(21);break;case AudioFlacShortcutId:InvokeGlobalTargetAction(22);break;case FullScreenScreenshotShortcutId:RequestFullScreenScreenshot();break;case DirectXScreenshotShortcutId:RequestDirectXScreenshot();break;case RegionCropShortcutId:RequestRegionCropScreenshot();break;default:if(m.WParam.ToInt32() is >=8 and <=18)InvokeGlobalTargetAction(m.WParam.ToInt32()-8);break;}}base.WndProc(ref m);}
     void SaveProfileForExit(){activeEncoderSettings?.RememberWindowSize();ReadSettingsCore(save:true);}
     void HandleClosing(object? sender,FormClosingEventArgs e)
     {

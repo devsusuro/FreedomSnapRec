@@ -11,5 +11,3 @@ Direct selection lets you choose a supported software encoder, AMD AMF, NVIDIA N
 **Recovery after abnormal termination**
 Windows automatic selection currently records temporary video as MP4; direct encoder selection uses MKV. If an abnormal exit leaves required MP4 index information unfinished, video recovery can be harder than for a readable MKV. This difference comes from the current temporary storage formats rather than Windows automatic selection itself. Direct selection also cannot recover every damaged file or data never written to disk.
 Choices already saved in an INI are preserved. Check leftover sources under Settings (gear icon) → Recording → Recover unfinished recordings.
-
-File: encoding_mode.md

@@ -30,5 +30,3 @@ Choose a detected GPU from the list. An error is reported if the selected GPU is
 The conversion device is selected independently of the encoder. FFV1 RGB 10-bit (PQ) conversion runs on the CPU. Preserving FP16 scRGB bypasses PQ conversion. This setting does not apply to SDR recording.
 Performance depends on transfer/readback costs and competing GPU workloads. This does not move the entire capture and effects composition pipeline to the GPU.
 Visual output on an actual HDR monitor has not yet been verified.
-
-File: hdr_conversion.md

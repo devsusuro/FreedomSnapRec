@@ -21,5 +21,3 @@ Having an AMD CPU does not imply that an AMD video encoder is used. An integrate
 **Direct encoder selection**
 The post-recording video conversion described above concerns Windows automatic selection (the existing method).
 See the “?” help beside Direct encoder selection for details.
-
-File: hardware_encoding.md

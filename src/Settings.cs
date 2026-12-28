@@ -34,6 +34,8 @@ public sealed partial class Settings
     public Rectangle Area = new(100, 150, 600, 448);
     public Rectangle? RectangleArea;
     public string ToolsFolder=ToolPaths.DefaultFolder;
+    // Consent to run tools from a network folder; see ToolsFolderTrust.
+    public string ToolsFolderApproval="";
     public string H264HdrChroma="420",H265HdrChroma="420",Av1HdrChroma="420",Vp9HdrChroma="420";
     public bool SequenceOnCollisionOnly=true,UseIncreasingFileNumber;
     internal FileNumberSequence FileNumbers=new();
@@ -75,9 +77,9 @@ public sealed partial class Settings
     public string RegionCropScreenshotKey="Ctrl+Shift+F";
     public string RegionScreenshotKey="Ctrl+Shift+R",ClientScreenshotKey="PrintScreen";
     public string DirectXScreenshotKey="",FullScreenScreenshotKey="";
-    public string NoRecordingKey="",LocalNoRecordingKey="";
+    public string NoRecordingKey="",LocalNoRecordingKey="",AudioFlacKey="",LocalAudioFlacKey="";
     public string ActiveWindowScreenshotKey="",SelectAreaKey="";
-    internal static readonly string[] LocalTargetKeyFields=["LocalSelectAreaKey","LocalRectangleAreaKey","LocalDisplayMenuKey","LocalWindowMenuKey","LocalAudioMp3Key","LocalSystemAudioToggleKey","LocalMicrophoneToggleKey","LocalWebcamToggleKey","LocalCursorToggleKey","LocalAudioM4aKey","LocalWebcamOnlyKey","LocalTextOverlayToggleKey","LocalDrawingToggleKey","LocalAudioOpusKey","LocalAudioWavKey","LocalWindowClientMenuKey","LocalFpsDisplayKey","LocalGameWindowMenuKey","LocalPointerDisplayKey","LocalActiveWindowTargetKey","LocalActiveWindowClientTargetKey","LocalNoRecordingKey"];
+    internal static readonly string[] LocalTargetKeyFields=["LocalSelectAreaKey","LocalRectangleAreaKey","LocalDisplayMenuKey","LocalWindowMenuKey","LocalAudioMp3Key","LocalSystemAudioToggleKey","LocalMicrophoneToggleKey","LocalWebcamToggleKey","LocalCursorToggleKey","LocalAudioM4aKey","LocalWebcamOnlyKey","LocalTextOverlayToggleKey","LocalDrawingToggleKey","LocalAudioOpusKey","LocalAudioWavKey","LocalWindowClientMenuKey","LocalFpsDisplayKey","LocalGameWindowMenuKey","LocalPointerDisplayKey","LocalActiveWindowTargetKey","LocalActiveWindowClientTargetKey","LocalNoRecordingKey","LocalAudioFlacKey"];
     public string LocalSelectAreaKey="F1",LocalRectangleAreaKey="F2",LocalDisplayMenuKey="F3",LocalWindowMenuKey="",LocalAudioMp3Key="",LocalSystemAudioToggleKey="F9",LocalMicrophoneToggleKey="F10",LocalWebcamToggleKey="F11",LocalCursorToggleKey="F12",LocalAudioM4aKey="F6",LocalWebcamOnlyKey="",LocalAudioOpusKey="",LocalAudioWavKey="",LocalWindowClientMenuKey="",LocalFpsDisplayKey="",LocalGameWindowMenuKey="F5";
     public string LocalPointerDisplayKey="",LocalActiveWindowTargetKey="",LocalActiveWindowClientTargetKey="F4";
     public string RectangleAreaKey="",DisplayMenuKey="",WindowMenuKey="",AudioMp3Key="",SystemAudioToggleKey="",MicrophoneToggleKey="",WebcamToggleKey="",CursorToggleKey="",AudioM4aKey="",WebcamOnlyKey="",AudioOpusKey="",AudioWavKey="",WindowClientMenuKey="",FpsDisplayKey="",GameWindowMenuKey="";
@@ -163,23 +165,24 @@ public sealed partial class Settings
         }
         string Get(string k, string fallback) => values.GetValueOrDefault(k, fallback);
         try{ToolsFolder=ToolPaths.Store(Get("ToolsFolder",ToolPaths.DefaultFolder),AppContext.BaseDirectory);}catch(Exception e)when(e is ArgumentException or NotSupportedException or IOException){ToolsFolder=ToolPaths.DefaultFolder;}
+        ToolsFolderApproval=Get("ToolsFolderApproval","");
         LoadAdjustments(values);
         AutoCropColorTolerance=Num("AutoCropColorTolerance",12,0,100);AutoCropMinimumPercent=Num("AutoCropMinimumPercent",50,10,100);
         ThemeFile=ThemeFiles.SafeName(Get("ThemeFile","00_Default.ini"));CustomButtonDrawing=Flag("CustomButtonDrawing",false);ThemeTitleBar=Flag("ThemeTitleBar",false);
         SequenceOnCollisionOnly=Flag("SequenceOnCollisionOnly",true);
         UseIncreasingFileNumber=!SequenceOnCollisionOnly&&Flag("UseIncreasingFileNumber",false);
         FileNumbers.Load(Get("NextFileNumber","1"));
-        string Separator(string key)
+        string NamePart(string key,string fallback)
         {
-            string value=Get(key,OutputNames.DefaultSeparator);
+            string value=Get(key,fallback);
             if(value.StartsWith('"'))
             {
-                try{value=System.Text.Json.JsonSerializer.Deserialize<string>(value)??OutputNames.DefaultSeparator;}
-                catch(System.Text.Json.JsonException){value=OutputNames.DefaultSeparator;}
+                try{value=System.Text.Json.JsonSerializer.Deserialize<string>(value)??fallback;}
+                catch(System.Text.Json.JsonException){value=fallback;}
             }
-            return OutputNames.ValidPrefix(value)?value:OutputNames.DefaultSeparator;
+            return OutputNames.ValidPrefix(value)?value:fallback;
         }
-        RecordingNumberSeparator=Separator("RecordingNumberSeparator");ScreenshotNumberSeparator=Separator("ScreenshotNumberSeparator");
+        RecordingNumberSeparator=NamePart("RecordingNumberSeparator",OutputNames.DefaultSeparator);ScreenshotNumberSeparator=NamePart("ScreenshotNumberSeparator",OutputNames.DefaultSeparator);
         MinimizeToTray=Flag("MinimizeToTray",false);
         MenuKey=Get("MenuKey",MenuKey);
         MinimizeKey=Get("MinimizeKey",MinimizeKey);CaptionPositionKey=Get("CaptionPositionKey",CaptionPositionKey);
@@ -225,10 +228,10 @@ public sealed partial class Settings
         AudioCompressionTiming=Get("AudioCompressionTiming","During")=="After"?"After":"During";
         QpMode=Get("QpMode","Fixed")=="Range"?"Range":"Fixed";
         QpOverrides=Get("QpOverrides","{}");
-        WebcamSuffix=Get("WebcamSuffix","_wcam");if(!OutputNames.ValidPrefix(WebcamSuffix))WebcamSuffix="_wcam";
+        WebcamSuffix=NamePart("WebcamSuffix","_wcam");
         FileNameProfiles=CaptureFileNames.Write(CaptureFileNames.Read(Get("FileNameProfiles","{}")));
-        RecordingPrefix=Get("RecordingPrefix",OutputNames.DefaultRecordingPrefix);if(!OutputNames.ValidPrefix(RecordingPrefix))RecordingPrefix=OutputNames.DefaultRecordingPrefix;
-        ScreenshotPrefix=Get("ScreenshotPrefix",OutputNames.DefaultScreenshotPrefix);if(!OutputNames.ValidPrefix(ScreenshotPrefix))ScreenshotPrefix=OutputNames.DefaultScreenshotPrefix;
+        RecordingPrefix=NamePart("RecordingPrefix",OutputNames.DefaultRecordingPrefix);
+        ScreenshotPrefix=NamePart("ScreenshotPrefix",OutputNames.DefaultScreenshotPrefix);
         RecordingDateFormat=Get("RecordingDateFormat",OutputNames.DefaultDateFormat);if(!OutputNames.DateFormats.Contains(RecordingDateFormat))RecordingDateFormat=OutputNames.DefaultDateFormat;
         ScreenshotDateFormat=Get("ScreenshotDateFormat",OutputNames.DefaultDateFormat);if(!OutputNames.DateFormats.Contains(ScreenshotDateFormat))ScreenshotDateFormat=OutputNames.DefaultDateFormat;
         RecordingNumberDigits=Num("RecordingNumberDigits",3,3,6);ScreenshotNumberDigits=Num("ScreenshotNumberDigits",3,3,6);
@@ -240,7 +243,7 @@ public sealed partial class Settings
         RegionScreenshotKey=Get("RegionScreenshotKey",RegionScreenshotKey);ClientScreenshotKey=Get("ClientScreenshotKey",ClientScreenshotKey);
         RegionCropScreenshotKey=Get("RegionCropScreenshotKey",RegionCropScreenshotKey);
         FullScreenScreenshotKey=Get("FullScreenScreenshotKey",FullScreenScreenshotKey);DirectXScreenshotKey=Get("DirectXScreenshotKey",DirectXScreenshotKey);ActiveWindowScreenshotKey=Get("ActiveWindowScreenshotKey",ActiveWindowScreenshotKey);SelectAreaKey=Get("SelectAreaKey",SelectAreaKey);
-        RectangleAreaKey=Get("RectangleAreaKey",RectangleAreaKey); DisplayMenuKey=Get("DisplayMenuKey",DisplayMenuKey); WindowMenuKey=Get("WindowMenuKey",WindowMenuKey); AudioMp3Key=Get("AudioMp3Key",AudioMp3Key); SystemAudioToggleKey=Get("SystemAudioToggleKey",SystemAudioToggleKey); MicrophoneToggleKey=Get("MicrophoneToggleKey",MicrophoneToggleKey); WebcamToggleKey=Get("WebcamToggleKey",WebcamToggleKey); CursorToggleKey=Get("CursorToggleKey",CursorToggleKey); AudioM4aKey=Get("AudioM4aKey",AudioM4aKey);WebcamOnlyKey=Get("WebcamOnlyKey",WebcamOnlyKey);AudioOpusKey=Get("AudioOpusKey",AudioOpusKey);AudioWavKey=Get("AudioWavKey",AudioWavKey);WindowClientMenuKey=Get("WindowClientMenuKey","");FpsDisplayKey=Get("FpsDisplayKey","");GameWindowMenuKey=Get("GameWindowMenuKey","");PointerDisplayKey=Get("PointerDisplayKey","");ActiveWindowTargetKey=Get("ActiveWindowTargetKey","");NoRecordingKey=Get("NoRecordingKey","");ActiveWindowClientTargetKey=Get("ActiveWindowClientTargetKey","");
+        RectangleAreaKey=Get("RectangleAreaKey",RectangleAreaKey); DisplayMenuKey=Get("DisplayMenuKey",DisplayMenuKey); WindowMenuKey=Get("WindowMenuKey",WindowMenuKey); AudioMp3Key=Get("AudioMp3Key",AudioMp3Key); SystemAudioToggleKey=Get("SystemAudioToggleKey",SystemAudioToggleKey); MicrophoneToggleKey=Get("MicrophoneToggleKey",MicrophoneToggleKey); WebcamToggleKey=Get("WebcamToggleKey",WebcamToggleKey); CursorToggleKey=Get("CursorToggleKey",CursorToggleKey); AudioM4aKey=Get("AudioM4aKey",AudioM4aKey);WebcamOnlyKey=Get("WebcamOnlyKey",WebcamOnlyKey);AudioOpusKey=Get("AudioOpusKey",AudioOpusKey);AudioWavKey=Get("AudioWavKey",AudioWavKey);AudioFlacKey=Get("AudioFlacKey",AudioFlacKey);WindowClientMenuKey=Get("WindowClientMenuKey","");FpsDisplayKey=Get("FpsDisplayKey","");GameWindowMenuKey=Get("GameWindowMenuKey","");PointerDisplayKey=Get("PointerDisplayKey","");ActiveWindowTargetKey=Get("ActiveWindowTargetKey","");NoRecordingKey=Get("NoRecordingKey","");ActiveWindowClientTargetKey=Get("ActiveWindowClientTargetKey","");
         AreaArrowInitialDelayMs=Num("AreaArrowInitialDelayMs",200,1,5000);AreaArrowRepeatDelayMs=Num("AreaArrowRepeatDelayMs",10,1,1000);
         RegionArrowInitialDelayMs=Num("RegionArrowInitialDelayMs",200,1,5000);RegionArrowRepeatDelayMs=Num("RegionArrowRepeatDelayMs",10,1,1000);
         CaptureLockXKey=Get("CaptureLockXKey",CaptureLockXKey);CaptureLockYKey=Get("CaptureLockYKey",CaptureLockYKey);CaptureCopyKey=Get("CaptureCopyKey",CaptureCopyKey);
@@ -306,7 +309,7 @@ public sealed partial class Settings
         Put("FpsOverlay",System.Text.Json.JsonSerializer.Serialize(FpsOverlay));Put("FpsDisplayMode",FpsDisplayMode);Put("UseRecordingCountdown",UseRecordingCountdown);Put("RecordingDelaySeconds",RecordingDelaySeconds);Put("FpsShowSuffix",FpsShowSuffix);
         Put("TextOverlay",System.Text.Json.JsonSerializer.Serialize(TextOverlay));Put("TextOverlayEnabled",TextOverlayEnabled);Put("TextOverlayShowPreview",TextOverlayShowPreview);Put("TextOverlayToggleKey",TextOverlayToggleKey);
         Put("MouseEffects",System.Text.Json.JsonSerializer.Serialize(MouseEffects));Put("MousePreviewKey",MousePreviewKey);Put("MouseShowEffects",MouseShowEffects);
-        Put("ToolsFolder",ToolPaths.Store(ToolsFolder,AppContext.BaseDirectory));Put("SequenceOnCollisionOnly",SequenceOnCollisionOnly);Put("UseIncreasingFileNumber",UseIncreasingFileNumber);Put("NextFileNumber",FileNumbers.NextText);
+        Put("ToolsFolder",ToolPaths.Store(ToolsFolder,AppContext.BaseDirectory));if(ToolsFolderApproval.Length>0)Put("ToolsFolderApproval",ToolsFolderApproval);Put("SequenceOnCollisionOnly",SequenceOnCollisionOnly);Put("UseIncreasingFileNumber",UseIncreasingFileNumber);Put("NextFileNumber",FileNumbers.NextText);
         Put("RecordingNumberSeparator",System.Text.Json.JsonSerializer.Serialize(RecordingNumberSeparator));Put("ScreenshotNumberSeparator",System.Text.Json.JsonSerializer.Serialize(ScreenshotNumberSeparator));
         Put("MenuKey",MenuKey);Put("MinimizeKey",MinimizeKey);Put("CaptionPositionKey",CaptionPositionKey);Put("CompactKey",CompactKey);Put("Language",Language);Put("StartMinimized",StartMinimized);Put("MinimizeToTray",MinimizeToTray);Put("AlwaysOnTop",AlwaysOnTop);
         Put("AreaHidden",AreaHidden);Put("Area",RectText(Area)); if(RectangleArea is Rectangle rectangle)Put("RectangleArea",RectText(rectangle)); Put("OutputFolder",OutputFolder); Put("Mode",Mode); Put("Container",Container);
@@ -316,13 +319,16 @@ public sealed partial class Settings
         Put("KeyframeUnit",KeyframeUnit);
         Put("EncoderQueueFrames",EncoderQueueFrames);Put("EncoderQueueMemoryMB",EncoderQueueMemoryMB);
         Put("WindowMenuFontPoints",WindowMenuFontPoints);Put("ExcludeMainWindowFromCapture",ExcludeMainWindowFromCapture);Put("IncludeAreaWindowInScreenshots",IncludeAreaWindowInScreenshots);Put("StopFreeSpaceMB",StopFreeSpaceMB);Put("Mp4FastStart",Mp4FastStart);Put("AudioCompressionTiming",AudioCompressionTiming);Put("QpMode",QpMode);Put("QpOverrides",QpOverrides);
-        Put("WebcamSuffix",WebcamSuffix);
-        Put("FileNameProfiles",FileNameProfiles);Put("RecordingPrefix",RecordingPrefix);Put("ScreenshotPrefix",ScreenshotPrefix);Put("RecordingDateFormat",RecordingDateFormat);Put("ScreenshotDateFormat",ScreenshotDateFormat);Put("RecordingNumberDigits",RecordingNumberDigits);Put("ScreenshotNumberDigits",ScreenshotNumberDigits);
+        // Loading trims each value, so quote names that begin or end with spaces.
+        // Valid names contain no quotes, backslashes or control characters to escape.
+        static string Quoted(string value)=>value==value.Trim()?value:'"'+value+'"';
+        Put("WebcamSuffix",Quoted(WebcamSuffix));
+        Put("FileNameProfiles",FileNameProfiles);Put("RecordingPrefix",Quoted(RecordingPrefix));Put("ScreenshotPrefix",Quoted(ScreenshotPrefix));Put("RecordingDateFormat",RecordingDateFormat);Put("ScreenshotDateFormat",ScreenshotDateFormat);Put("RecordingNumberDigits",RecordingNumberDigits);Put("ScreenshotNumberDigits",ScreenshotNumberDigits);
         Put("ScreenshotCursor",ScreenshotCursor);Put("ScreenshotSoundEnabled",ScreenshotSoundEnabled);Put("ScreenshotSoundFile",ScreenshotSoundFile);
         Put("ScreenshotProcessingMode",ScreenshotProcessingMode);Put("ScreenshotQueueMemoryMB",ScreenshotQueueMemoryMB);Put("ScreenshotJpegli",ScreenshotJpegli);Put("ScreenshotDct",ScreenshotDct);Put("ScreenshotSmoothing",ScreenshotSmoothing);Put("ScreenshotFormat",ScreenshotFormat);Put("ScreenshotQuality",ScreenshotQuality);Put("ScreenshotSubsampling",ScreenshotSubsampling);Put("ScreenshotKey",ScreenshotKey);
         foreach(string key in LocalTargetKeyFields)Put(key,(string)typeof(Settings).GetField(key)!.GetValue(this)!);
         Put("FullScreenScreenshotKey",FullScreenScreenshotKey);Put("DirectXScreenshotKey",DirectXScreenshotKey);Put("ActiveWindowScreenshotKey",ActiveWindowScreenshotKey);Put("SelectAreaKey",SelectAreaKey);
-        Put("RectangleAreaKey",RectangleAreaKey); Put("DisplayMenuKey",DisplayMenuKey); Put("WindowMenuKey",WindowMenuKey); Put("AudioMp3Key",AudioMp3Key); Put("SystemAudioToggleKey",SystemAudioToggleKey); Put("MicrophoneToggleKey",MicrophoneToggleKey); Put("WebcamToggleKey",WebcamToggleKey); Put("CursorToggleKey",CursorToggleKey); Put("AudioM4aKey",AudioM4aKey);Put("WebcamOnlyKey",WebcamOnlyKey);Put("AudioOpusKey",AudioOpusKey);Put("AudioWavKey",AudioWavKey);Put("WindowClientMenuKey",WindowClientMenuKey);Put("FpsDisplayKey",FpsDisplayKey);Put("GameWindowMenuKey",GameWindowMenuKey);Put("PointerDisplayKey",PointerDisplayKey);Put("ActiveWindowTargetKey",ActiveWindowTargetKey);Put("NoRecordingKey",NoRecordingKey);Put("ActiveWindowClientTargetKey",ActiveWindowClientTargetKey);
+        Put("RectangleAreaKey",RectangleAreaKey); Put("DisplayMenuKey",DisplayMenuKey); Put("WindowMenuKey",WindowMenuKey); Put("AudioMp3Key",AudioMp3Key); Put("SystemAudioToggleKey",SystemAudioToggleKey); Put("MicrophoneToggleKey",MicrophoneToggleKey); Put("WebcamToggleKey",WebcamToggleKey); Put("CursorToggleKey",CursorToggleKey); Put("AudioM4aKey",AudioM4aKey);Put("WebcamOnlyKey",WebcamOnlyKey);Put("AudioOpusKey",AudioOpusKey);Put("AudioWavKey",AudioWavKey);Put("AudioFlacKey",AudioFlacKey);Put("WindowClientMenuKey",WindowClientMenuKey);Put("FpsDisplayKey",FpsDisplayKey);Put("GameWindowMenuKey",GameWindowMenuKey);Put("PointerDisplayKey",PointerDisplayKey);Put("ActiveWindowTargetKey",ActiveWindowTargetKey);Put("NoRecordingKey",NoRecordingKey);Put("ActiveWindowClientTargetKey",ActiveWindowClientTargetKey);
         Put("AreaArrowInitialDelayMs",AreaArrowInitialDelayMs);Put("AreaArrowRepeatDelayMs",AreaArrowRepeatDelayMs);Put("RegionArrowInitialDelayMs",RegionArrowInitialDelayMs);Put("RegionArrowRepeatDelayMs",RegionArrowRepeatDelayMs);
         Put("RegionScreenshotKey",RegionScreenshotKey);Put("RegionCropScreenshotKey",RegionCropScreenshotKey);Put("ClientScreenshotKey",ClientScreenshotKey);Put("CaptureLockXKey",CaptureLockXKey);Put("CaptureLockYKey",CaptureLockYKey);Put("CaptureCopyKey",CaptureCopyKey);
         Put("Ffv1GpuAsyncDepth",Ffv1VulkanOptions.Depth(Ffv1GpuAsyncDepth));Put("Av1AmdAsyncDepth",Av1AmdOptions.Depth(Av1AmdAsyncDepth));Put("Av1AmdQuality",Av1AmdOptions.Quality(Av1AmdQuality));Put("Av1AmdUsage",Av1AmdOptions.Usage(Av1AmdUsage));

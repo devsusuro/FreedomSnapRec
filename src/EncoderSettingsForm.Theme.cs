@@ -77,8 +77,9 @@ internal sealed partial class EncoderSettingsForm
         var restore=ThemeFiles.DeleteTheme(theme.FileName);
         try
         {
-            settings.ThemeFile="00_Default.ini";settings.CaptureBorderColors=ThemeFiles.Read("00_Default.ini").AreaColors;
-            ReloadThemes("00_Default.ini");
+            // Deleting a theme that is only previewed must not change the active theme.
+            if(theme.FileName.Equals(settings.ThemeFile,StringComparison.OrdinalIgnoreCase)){settings.ThemeFile="00_Default.ini";settings.CaptureBorderColors=ThemeFiles.Read("00_Default.ini").AreaColors;}
+            ReloadThemes(settings.ThemeFile);
         }
         catch
         {

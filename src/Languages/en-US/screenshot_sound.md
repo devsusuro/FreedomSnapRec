@@ -20,5 +20,3 @@ When recording computer audio, the effect may also be included in the recording.
 **Preview**
 The Preview button plays the selected WAV regardless of the sound checkbox. It does not change the checkbox or selected path.
 Change opens the file chooser in the selected file’s folder, even if the file was removed but its folder remains. An empty path or missing folder falls back to the program’s sound folder.
-
-File: screenshot_sound.md

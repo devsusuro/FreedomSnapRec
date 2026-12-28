@@ -70,7 +70,7 @@ internal sealed partial class FrozenSelectionForm : Form
     Point pointer,mousePosition;Point? anchor;bool lockX,lockY,cursorHidden,finishing,printScreenDown;Keys direction;
     internal Rectangle SelectedArea;
     internal CaptureWindow? SelectedWindow;
-    internal bool CopiedColor;
+    internal bool CopiedColor,CopyColorFailed;
     internal bool PassiveInput;
     RegionCaptureInput? captureInput;
     bool drainingInput;
@@ -187,7 +187,7 @@ internal sealed partial class FrozenSelectionForm : Form
         if(key==Keys.Escape){Finish(false);return true;}
         if(Matches(data,settings.CaptureLockXKey)){lockX=!lockX;keyboardCursorPending=true;visualDirty=true;return true;}
         if(Matches(data,settings.CaptureLockYKey)){lockY=!lockY;keyboardCursorPending=true;visualDirty=true;return true;}
-        if(Matches(data,settings.CaptureCopyKey)){var c=desktop.ColorAt(pointer);Clipboard.SetText($"{c.R}, {c.G}, {c.B}");CopiedColor=true;Finish(false);return true;}
+        if(Matches(data,settings.CaptureCopyKey)){var c=desktop.ColorAt(pointer);try{Clipboard.SetText($"{c.R}, {c.G}, {c.B}");CopiedColor=true;}catch(ExternalException){CopyColorFailed=true;}Finish(false);return true;}
         if(key is Keys.Enter or Keys.Space){if(windows!=null||anchor!=null)Finish(true);else{anchor=pointer;visualDirty=true;}return true;}
         if(key is Keys.Left or Keys.Right or Keys.Up or Keys.Down){if(!arrows.ContainsKey(key)){arrows[key]=(inputTime??MotionClock(),0);direction=key;MoveArrow(key,1);repeat.Interval=settings.RegionArrowInitialDelayMs;repeat.Start();}return true;}
         return false;

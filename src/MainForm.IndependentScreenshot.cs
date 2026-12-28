@@ -45,7 +45,7 @@ public sealed partial class MainForm
                 frozen=new FrozenDesktop(bounds,desktopPixels);frozenOwner.Value=frozen;RegionStartupProbe?.Invoke("frozen-desktop-ready");
                 using var picker=new FrozenSelectionForm(frozen,settings,false,showBackgroundCropNotice:cropBackground);activePicker=picker;RegionStartupProbe?.Invoke("picker-created");RegionPickerCreated?.Invoke(picker);DialogResult result;
                 try{result=await picker.ShowPassiveAsync();}finally{activePicker=null;}
-                if(result!=DialogResult.OK){SetStatus(L.T(picker.CopiedColor?"picker.copied":"picker.cancelled"),showDialog:false,passive:true);return;}
+                if(result!=DialogResult.OK){SetStatus(L.T(picker.CopiedColor?"picker.copied":picker.CopyColorFailed?"picker.copyFailed":"picker.cancelled"),showDialog:false,passive:true);return;}
                 selected=picker.SelectedArea;
             }
             byte[] pixels;

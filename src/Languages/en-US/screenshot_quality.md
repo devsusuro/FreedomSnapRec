@@ -7,5 +7,3 @@ Higher quality usually increases file size and reduces visible compression artif
 This is a separate image quality value and is not linked to video quality or QP. Video keyframe intervals do not apply. Quality scales differ between encoders, so 90 does not guarantee the same image or size as another editor's 90.
 
 PNG uses lossless compression, so a quality setting is unnecessary.
-
-File: screenshot_quality.md

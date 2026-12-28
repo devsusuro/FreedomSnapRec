@@ -146,7 +146,7 @@ internal sealed class H265AdvancedForm:Form
         {
             if(gpuFormats.Contains((H265AdvancedOptions.EffectiveChroma(Draft()),8)))draftDepth=8;
             else if(gpuFormats.Contains((H265AdvancedOptions.EffectiveChroma(Draft()),10)))draftDepth=10;
-            else{draftChroma="420";draftHdrChroma="420";draftDepth=8;}
+            else{draftChroma="420";draftDepth=8;}
         }
         gpuFormatsReady=true;
         chroma.Invalidate();

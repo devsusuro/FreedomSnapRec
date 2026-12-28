@@ -10,6 +10,3 @@ FFmpeg 라이브러리가 실행파일에 포함되어 DLL 관리가 간편합�
 
 ** 테스트된 FFmpeg 버전 **
  프로그램 개발시 **FFmpeg 9.0 GPL(shared : 동적컴파일)** 버전으로 테스트 되었습니다.
-
-
-*파일명 : ffmpeg_setup.md

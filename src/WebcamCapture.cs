@@ -72,14 +72,21 @@ internal static partial class WebcamCatalog
     // Keep parsing independent from COM ownership and from UI synchronization contexts.
     internal static Task<WebcamDevice[]> ReadDevices(string executable,CancellationToken token)=>Cache.Devices(ToolKey(executable),()=>LoadDevices(executable),token);
     static async Task<WebcamDevice[]> LoadDevices(string executable){Interlocked.Increment(ref DeviceQueries);return ParseDevices(await Listing(executable,["-hide_banner","-list_devices","true","-f","dshow","-i","dummy"],CatalogLifetime.Token).ConfigureAwait(false));}
+    const string AudioInputCategory="{33D9A762-90C8-11D0-BD43-00A0C911CE86}";
     internal static WebcamDevice[] ParseDevices(string text)
     {
         var list=new List<WebcamDevice>();bool video=false;
         foreach(string line in text.Split('\n'))
         {
-            var item=Regex.Match(line,"\\\"(?<name>.*)\\\" \\((?<type>video|audio)\\)");
-            if(item.Success){video=item.Groups["type"].Value=="video";if(video)list.Add(new(item.Groups["name"].Value,item.Groups["name"].Value));continue;}
-            var alternative=Regex.Match(line,"Alternative name \\\"(?<id>.*)\\\"");if(video&&alternative.Success&&list.Count>0)list[^1]=list[^1] with{Id=alternative.Groups["id"].Value};
+            // FFmpeg also prints "(none)" and combined types such as "(audio, video)".
+            var item=Regex.Match(line,"\\\"(?<name>.*)\\\" \\((?<types>[^)]*)\\)");
+            if(item.Success){video=item.Groups["types"].Value.Split(", ").Contains("video");if(video)list.Add(new(item.Groups["name"].Value,item.Groups["name"].Value));continue;}
+            var alternative=Regex.Match(line,"Alternative name \\\"(?<id>.*)\\\"");
+            if(!video||!alternative.Success||list.Count==0)continue;
+            string id=alternative.Groups["id"].Value;
+            // A device can also be listed as an audio input, which cannot be opened as video.
+            if(id.Contains(AudioInputCategory,StringComparison.OrdinalIgnoreCase)){list.RemoveAt(list.Count-1);video=false;}
+            else list[^1]=list[^1] with{Id=id};
         }
         return list.ToArray();
     }

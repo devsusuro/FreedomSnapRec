@@ -6,5 +6,3 @@ This does not specify playback speed or recording FPS. Numbers are not equivalen
 **Real-time mode reference**
 Google’s VP9 live encoding guide describes speed settings from 5 to 8 and uses 6 in its example. Required encoding speed depends on CPU performance, resolution and FPS.
 https://developers.google.com/media/vp9/live-encoding
-
-File: vp9_speed.md

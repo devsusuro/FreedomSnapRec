@@ -31,5 +31,3 @@ Setting the range minimum to 0 keeps the profile, chroma format, and B-frame set
 Whether QP 0 is lossless depends on the encoder and settings. Lossless encoding preserves the pixels passed to the encoder after color conversion.
 
 For HDR10, HLG, or HDR10+ recording with VP9 (libvpx-vp9) or AV1 (libaom-av1 or SVT-AV1), select Lossless in the main window to record at qindex 0. This turns off lookahead in libaom-av1 and makes every SVT-AV1 frame a keyframe.
-
-* File: qp_zero.md

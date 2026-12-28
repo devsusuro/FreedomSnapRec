@@ -3,7 +3,7 @@
 : Choosing During recording can reduce audio compression work after stopping.
 
 **During recording**
-A separate FFmpeg process mixes computer audio and microphone audio. AAC, MP3 and Opus are compressed during recording when selected. PCM remains uncompressed. Finalization combines the prepared track with video without another audio encode.
+A separate FFmpeg process mixes computer audio and microphone audio. AAC, MP3, Opus and FLAC are compressed during recording when selected. PCM remains uncompressed. Finalization combines the prepared track with video without another audio encode.
 This uses additional CPU resources while recording. Total saving time also depends on video post-processing and storage speed, so it is not always shorter.
 
 **After recording**
@@ -19,6 +19,4 @@ Live audio temporary files use .source.audio.mka. After an abnormal exit, record
 **Settings**
 INI key AudioCompressionTiming: After = After recording, During = During recording. Applies to the next recording.
 
-Opus video audio supports both compression timings. Audio-only targets include MP3 (.mp3), AAC (.m4a), Opus (.ogg) and PCM (.wav). Interrupted WebM recordings can be recovered to MKV using the existing recovery feature.
-
-File: audio_compression.md
+Opus video audio supports both compression timings. Audio-only targets include MP3 (.mp3), AAC (.m4a), Opus (.ogg), FLAC (.flac) and PCM (.wav). Interrupted WebM recordings can be recovered to MKV using the existing recovery feature.

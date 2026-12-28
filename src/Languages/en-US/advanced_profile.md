@@ -10,5 +10,3 @@ Results also depend on the encoder and content. High does not add source color i
 Automatic displays the profile observed in an actual encoder test. Checking/unavailable states are shown instead of guessing. 4:4:4 forces High 4:4:4 Predictive and preserves your normal choice.
 
 With x264 10-bit selected, 4:2:0 is fixed to High 10 and 4:4:4 to High 4:4:4 Predictive, preserving the normal profile preference.
-
-File: advanced_profile.md

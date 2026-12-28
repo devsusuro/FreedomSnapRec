@@ -7,24 +7,46 @@ internal sealed class HelpService : IDisposable
     readonly ToolTip tips=new(){AutoPopDelay=12000};
     internal Form? ProgramInfoWindow { get; private set; }
     internal HelpService(string? directory=null){this.directory=directory;}
-    internal string Read(string topic,string fallback)
+    static string WithFilename(string content,string path)
+    {
+        string name=Path.GetFileName(path);
+        string body=content.TrimEnd('\r','\n');
+        // An older, user-maintained document may still carry its own footer.
+        int start=body.LastIndexOf('\n')+1;
+        string last=body[start..].Trim();
+        if(start>0&&last.EndsWith(name,StringComparison.OrdinalIgnoreCase))
+        {
+            string prefix=last[..^name.Length].Replace(" ","").TrimStart('*');
+            if(prefix is "" or "파일:" or "파일명:" or "File:" or "Filename:")
+                body=body[..start].TrimEnd('\r','\n');
+        }
+        string label=L.Language=="ko-KR"?"파일명":"Filename";
+        return body+"\r\n\r\n\r\n* "+label+" : "+name;
+    }
+    internal string Read(string topic,string fallback)=>ReadDocument(topic,fallback,false);
+    internal string ReadForDialog(string topic,string fallback)=>ReadDocument(topic,fallback,true);
+    string ReadDocument(string topic,string fallback,bool forDialog)
     {
         string Find(string folder) => File.Exists(Path.Combine(folder,topic+".md")) ? Path.Combine(folder,topic+".md") : Path.Combine(folder,topic+".txt");
         var path=Find(directory??L.DirectoryPath);
         if(directory is null&&!File.Exists(path))path=Find(Path.Combine(AppContext.BaseDirectory,"Languages","ko-KR"));
-        try{return File.ReadAllText(path,Encoding.UTF8).ReplaceLineEndings("\r\n");}
+        try
+        {
+            string content=File.ReadAllText(path,Encoding.UTF8).ReplaceLineEndings("\r\n");
+            return forDialog?WithFilename(content,path):content;
+        }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException){return (fallback+L.T("ui.107")+topic+".md").ReplaceLineEndings("\r\n");}
     }
-    internal static string ReadProgramInfo(string path)
+    internal static string ReadProgramInfo(string path,bool forDialog=false)
     {
-        try{return File.ReadAllText(path,Encoding.UTF8);}
+        try{string content=File.ReadAllText(path,Encoding.UTF8);return forDialog?WithFilename(content,path):content;}
         catch(Exception e) when(e is IOException or UnauthorizedAccessException){return L.T("ui.108");}
     }
     internal Form ShowProgramInfo(Form owner)
     {
         var path=Path.Combine(L.DirectoryPath,"about.txt");
         if(!File.Exists(path))path=Path.Combine(AppContext.BaseDirectory,"Languages","ko-KR","about.txt");
-        string content=ReadProgramInfo(path).ReplaceLineEndings("\r\n");
+        string content=ReadProgramInfo(path,forDialog:true).ReplaceLineEndings("\r\n");
         if(ProgramInfoWindow is {IsDisposed:false} existing)
         {
             existing.Text=L.T("ui.109");
@@ -172,7 +194,7 @@ internal sealed class HelpService : IDisposable
         button.MouseEnter+=(s,e)=>{button.AccessibleName=Title()+L.T("ui.111");tips.SetToolTip(button,HelpMarkdown.PlainText(Read(topic,Fallback())).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??Title());};
         button.Click+=(s,e)=>
         {
-            var owner=button.FindForm();ShowHelp(owner,Title()+L.T("ui.112"),Read(topic,Fallback()));
+            var owner=button.FindForm();ShowHelp(owner,Title()+L.T("ui.112"),ReadForDialog(topic,Fallback()));
             if(owner is H264AdvancedForm or H265AdvancedForm or Av1AdvancedForm or Ffv1AdvancedForm or AdditionalSoftwareForm)
                 RestoreAdvancedApplyFocus(owner);
         };

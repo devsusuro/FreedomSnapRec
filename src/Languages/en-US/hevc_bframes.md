@@ -10,5 +10,3 @@ After GPU detection, the app checks candidates for the selected codec one at a t
 Apply and recording initialization recheck actual recording settings. A positive request producing no B-frames, or a run exceeding the selected limit, reports an error without silently selecting another encoder.
 
 HDR10+ also supports B-frames with x265 or NVIDIA, with all three metadata processing timings.
-
-File: hevc_bframes.md

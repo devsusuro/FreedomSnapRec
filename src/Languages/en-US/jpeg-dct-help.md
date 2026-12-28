@@ -7,5 +7,3 @@ JPEG uses DCT (discrete cosine transform) to convert pixel blocks into values su
 - **Floating point** · Uses floating-point arithmetic. Results are generally similar to accurate integer DCT, and processing may take longer.
 
 [libjpeg-turbo usage guide](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/3.2.1/doc/usage.txt)
-
-* File: jpeg-dct-help.md

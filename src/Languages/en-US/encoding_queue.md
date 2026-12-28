@@ -15,5 +15,3 @@ More buffering can absorb short stalls during initialization or other work. If e
 
 **Memory and persistence**
 MB means 1024x1024 bytes. The estimate covers queued frame data only, excluding capture buffers, frames being processed, encoders and the rest of the application. Capacity is recalculated from actual target dimensions when recording starts. Settings are stored per INI profile.
-
-File: encoding_queue.md

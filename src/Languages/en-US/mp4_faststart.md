@@ -13,5 +13,3 @@ The current saving workflow performs an extra pass to move the index to the begi
 
 **Off**
 Skips the extra relocation pass. Normal local playback, seeking and editing of a completed MP4 generally remain available. Online playback may start later or require a full download depending on the server and player.
-
-File: mp4_faststart.md

@@ -379,6 +379,7 @@ when numbered</text>
 * Right-click, ESC: Cancel</text>
   <text id="picker.copyHint">* {0}: Copy RGB and cancel</text>
   <text id="picker.copied">RGB copied. Capture cancelled.</text>
+  <text id="picker.copyFailed">RGB was not copied because another program is using the clipboard. Capture cancelled.</text>
   <text id="picker.cancelled">Capture cancelled.</text>
   <text id="picker.clear">Clear</text>
   <text id="hotkeys.applied">{0}: shortcut applied immediately.</text>
@@ -427,7 +428,7 @@ minimized</text>
   <text id="recovery.summary">Recover readable video/WAV data to a new file after an abnormal exit. Original files are preserved.</text>
   <text id="recovery.destination">Select a folder for recovered files</text>
   <text id="recovery.failureHint">If source files remain, try Settings → Recording → Recover unfinished recordings.</text>
-  <text id="recovery.intro">Unfinished sources in the save folder. In-use recordings are excluded. Recovery creates a new MKV (video copied without re-encoding), or M4A for audio only (AAC 192kbps). Original temporary files are never deleted.</text>
+  <text id="recovery.intro">Unfinished sources in the save folder. In-use recordings are excluded. Recovery creates a new MKV (video copied without re-encoding), or M4A for audio only (AAC 192kbps). Audio recorded as FLAC or PCM stays lossless and becomes a FLAC or WAV file when there is no video. Original temporary files are never deleted.</text>
   <text id="recovery.recover">Recover selected</text>
   <text id="recovery.refresh">Scan again</text>
   <text id="recovery.cancel">Cancel recovery</text>
@@ -514,6 +515,14 @@ Click Save in this dialog to apply the changed path.</text>
 {0}
 Check the FFmpeg folder in Settings → Tools.</text>
   <text id="tools.invalid">Enter the FFmpeg tools folder path.</text>
+  <text id="tools.networkTitle">Confirm FFmpeg tools folder</text>
+  <text id="tools.networkQuestion">The FFmpeg tools folder in the settings file is a network location.
+{0}
+
+ffmpeg.exe and ffprobe.exe will be run from this folder. Continue?
+Choose No if you did not set this folder yourself or do not trust the location.
+
+No: revert to the default folder (.\tools\).</text>
   <text id="names.collisionOnly">Append a number only when the file name already exists</text>
   <text id="capture.wgcLabel">WindowsGraphicsCapture (yellow border shown)</text>
   <text id="presets.rename">Rename</text>
@@ -919,6 +928,8 @@ forward it to the active program</text>
   <text id="advanced.bframesSupported">Only verified values are available. The default, 0, disables B-frames.</text>
   <text id="advanced.reset">Reset</text>
   <text id="hevc.profileMismatch">Actual output does not match the selected H265 profile, chroma format or bit depth.</text>
+  <text id="hevc.amdSize">AMD H265 requires at least {2} pixels in width and {3} pixels in height after even-size padding. The current size is {0}×{1}. Smaller sizes can hang the AMD graphics driver, so encoding was not started. Enlarge the recording area or select another encoder.</text>
+  <text id="hevc.amdAutomaticSize">On PCs with an AMD GPU, automatic H265 encoding smaller than {0}×{1} does not use the GPU. Enlarge the recording area or select a CPU encoder in direct encoding.</text>
   <text id="hevc.phase">Change supported chroma formats, bit depth and B-frames.</text>
   <text id="hevc_profile.summary">Compression features and playback compatibility</text>
   <text id="hevc_chroma.summary">Color-edge detail. Currently 4:2:0.</text>
@@ -1209,6 +1220,8 @@ efficiency</text>
   <text id="hdr_conversion.summary">Choose the device used for HDR color conversion.</text>
   <text id="target.audioWav">PCM (.wav)</text>
   <text id="targetKeys.wav">Select audio-only WAV shortcut</text>
+  <text id="target.audioFlac">FLAC (.flac)</text>
+  <text id="targetKeys.flac">Select audio-only FLAC shortcut</text>
   <text id="audio.pcmDepth">Bit depth</text>
   <text id="target.windowClient">Specific window (interior only)</text>
   <text id="targetKeys.windowClient">Select specific window (interior only) shortcut</text>

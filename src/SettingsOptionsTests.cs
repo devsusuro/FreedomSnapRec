@@ -19,6 +19,7 @@ internal static class SettingsOptionsTests
         {
             var s=new Settings(Path.Combine(root,"defaults.ini"));if(s.MouseEffects.HighlightSize!=100||Enumerable.Range(0,3).Any(i=>s.MouseEffects.Click(i).DurationMs!=330)||s.WebcamSuffix!="_wcam")throw new Exception("Defaults");
             s.MouseEffects=s.MouseEffects with{HighlightSize=60,Left=new(DurationMs:370)};s.WebcamSuffix="_custom";s.Save();var loaded=new Settings(s.ConfigPath);if(loaded.MouseEffects.HighlightSize!=60||loaded.MouseEffects.Click(0).DurationMs!=370||loaded.WebcamSuffix!="_custom")throw new Exception("Existing values overwritten");loaded.WebcamSuffix="";loaded.Save();if(new Settings(s.ConfigPath).WebcamSuffix!="")throw new Exception("Empty suffix lost");
+            loaded.WebcamSuffix=" cam ";loaded.RecordingPrefix="녹화 ";loaded.ScreenshotPrefix="shot";loaded.Save();var spaced=new Settings(s.ConfigPath);if(spaced.WebcamSuffix!=" cam "||spaced.RecordingPrefix!="녹화 "||spaced.ScreenshotPrefix!="shot"||!File.ReadAllLines(s.ConfigPath).Contains("ScreenshotPrefix=shot"))throw new Exception("Spaces in names lost");
         });
         Check("All main/settings/popup/click sliders: Up increases, Down decreases, horizontal keys unchanged",()=>
         {

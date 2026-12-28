@@ -104,6 +104,7 @@ internal static class HdrRecordingOptions
         int qp=QpRangeOptions.FixedZero(s)?0:QualityOptions.Qp(s.Quality);
         if(s.DirectEncoder=="AMD")
         {
+            AmdHevcSize.Check(s);
             args=new HdrAmdOptions(size,s.Fps,Metadata,qp,GpuEncodingSpeed.GetFor(s,"HEVC","AMD")).Arguments(output);
             if(range)
             {

@@ -20,5 +20,3 @@ MP4 is also supported. VP9 is copied from the intermediate MKV without re-encodi
 Two software decoders produced identical video results for MP4, MKV and WebM. On the current PC, 24 D3D11VA hardware-decoded frames also matched the software reference. This checks GPU decoding; it does not verify HDR monitor output or actual HDR desktop capture.
 
 See hdr_recording.md for supported HDR chroma formats and encoder combinations.
-
-File: vp9_hdr.md

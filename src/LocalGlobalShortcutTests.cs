@@ -17,7 +17,7 @@ internal static class LocalGlobalShortcutTests
         Settings Config(string name,string language="ko-KR")=>new(Path.Combine(directory,name+".ini")){Language=language,StartKey="",PauseKey="",HideKey="",ScreenshotKey="",RegionScreenshotKey="",ClientScreenshotKey="",ActiveWindowScreenshotKey=""};
         Check("Local defaults F1-F6/F9-F12 / global defaults None / INI defaults and explicit values preserved",()=>
         {
-            var settings=Config("defaults");string[] expected=["F1","F2","F3","","","F9","F10","F11","F12","F6","","F7","F8","","","","","F5","","","F4",""];
+            var settings=Config("defaults");string[] expected=["F1","F2","F3","","","F9","F10","F11","F12","F6","","F7","F8","","","","","F5","","","F4","",""];
             if(!MainForm.LocalTargetShortcutKeys.Select(k=>Value(settings,k)).SequenceEqual(expected)||MainForm.TargetShortcutKeys.Any(k=>Value(settings,k)!=""))throw new Exception("Defaults");
             settings.LocalSelectAreaKey="Ctrl+Shift+F12";settings.LocalRectangleAreaKey="";settings.SelectAreaKey="Ctrl+Alt+F11";settings.Save();var loaded=new Settings(settings.ConfigPath);
             if(loaded.LocalSelectAreaKey!=settings.LocalSelectAreaKey||loaded.LocalRectangleAreaKey!=""||loaded.LocalCursorToggleKey!="F12"||loaded.SelectAreaKey!=settings.SelectAreaKey)throw new Exception("Roundtrip");

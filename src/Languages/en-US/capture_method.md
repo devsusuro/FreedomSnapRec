@@ -17,6 +17,3 @@ Specific-window recording uses WGC and fixes the output size when recording star
 In Windows automatic selection, the H.264 or HEVC video track is copied when the keyframe interval is Automatic (0). A positive H.264 or HEVC interval, or selecting AV1 or MPEG-4, uses CPU conversion after recording.
 
 If saving fails, check the recovery source path shown in the error message.
-
-
-File: capture_method.md

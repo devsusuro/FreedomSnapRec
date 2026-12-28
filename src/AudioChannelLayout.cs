@@ -82,7 +82,7 @@ internal readonly record struct AudioChannelLayout(uint Mask)
             "Opus"=>layout.Mask is Mono or Stereo or 0x7 or Quad or 0x37 or Surround51 or 0x70f or Surround71,
             "AAC"=>layout.Mask is Mono or Stereo or 0xb or 0x7 or 0x103 or 0x107 or Quad or 0xf
                 or 0x37 or 0x10f or Surround51 or 0x137 or 0x13f or 0x637 or Surround71 or 0xff or 0x737,
-            "PCM"=>layout.Channels is >=1 and <=8&&(layout.Mask&~0x3ffffu)==0,
+            "PCM" or "FLAC"=>layout.Channels is >=1 and <=8&&(layout.Mask&~0x3ffffu)==0,
             _=>false
         };
     }

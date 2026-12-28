@@ -7,5 +7,3 @@ In the recording rectangle, Movement accelerates with hold duration; Shift+arrow
 Arrow movement in region screenshots does not accelerate. The webcam Crop and effect region windows use the Recording tab’s repeat settings. Use the arrow keys to move and Shift+arrow keys to resize by one source pixel at a time.
 Preview rendering is separate from coordinate calculation. Actual display/repeat timing depends on Windows timers and PC load.
 Save applies these values in memory; Cancel retains previous values. The INI is written on normal exit or explicit settings save in the main window.
-
-File: arrow_timing.md

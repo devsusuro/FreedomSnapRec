@@ -13,5 +13,3 @@ Lossy compression / Less USB data / Decoding can add CPU load / Useful for high-
 Uncompressed / More USB data / No decompression required / USB bandwidth may limit FPS at high resolutions
 
 These are webcam input formats, not direct settings for the saved file codec or size.
-
-File: webcam_input_format.md

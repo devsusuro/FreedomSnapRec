@@ -7,5 +7,3 @@ This does not change the recording target or recording area. Existing screenshot
 In Settings → Save format, you can set a separate prefix, date/time format and sequence digit count for full-screen screenshots. With 'Use the same filename format' checked, the base screenshot naming format is used.
 
 This captures the displayed screen, so visible applications and notification windows may be included.
-
-File: fullscreen_screenshot.md

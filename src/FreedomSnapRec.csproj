@@ -25,10 +25,10 @@
     <Product>FreedomSnapRec</Product>
 
     <Title>FreedomSnapRec</Title>
-    <Version>0.19.125</Version>
-    <AssemblyVersion>0.19.125.0</AssemblyVersion>
-    <FileVersion>0.19.125.0</FileVersion>
-    <InformationalVersion>0.19.125</InformationalVersion>
+    <Version>0.19.148</Version>
+    <AssemblyVersion>0.19.148.0</AssemblyVersion>
+    <FileVersion>0.19.148.0</FileVersion>
+    <InformationalVersion>0.19.148</InformationalVersion>
 
   </PropertyGroup>
 
@@ -71,7 +71,7 @@
     <DefineConstants Condition="'$(IncludeReleaseTests)' == 'true'">$(DefineConstants);SNAPREC_RELEASE_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(IncludeReleaseTests)' != 'true'">
-    <Compile Remove="Release*Tests.cs;DisplayRecoveryReviewTests.cs;RecoveryUiTests.cs" />
+    <Compile Remove="Release*Tests.cs;DisplayRecoveryReviewTests.cs;RecoveryUiTests.cs;FlacAudioTests.cs;LosslessRecoveryTests.cs" />
   </ItemGroup>
 
   <!-- User documents are installed once. Existing output/publish files belong to the user. -->

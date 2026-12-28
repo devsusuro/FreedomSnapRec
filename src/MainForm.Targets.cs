@@ -95,7 +95,7 @@ public sealed partial class MainForm
         foreach(ToolStripItem item in targetMenu.Items.Cast<ToolStripItem>().ToArray())item.Dispose();targetMenu.Items.Clear();
         ToolStripMenuItem Item(string key,string kind,Action? action=null)
         {
-            int shortcutIndex=kind switch{"NoRecording"=>21,"Select"=>0,"Rectangle"=>1,"Display"=>2,"Window"=>3,"AudioMP3"=>4,"AudioAAC"=>9,"Webcam"=>10,"AudioOpus"=>13,"AudioWav"=>14,"WindowClient"=>15,"GameWindow"=>17,"PointerDisplay"=>18,"ActiveWindow"=>19,"ActiveWindowClient"=>20,_=>-1};
+            int shortcutIndex=kind switch{"NoRecording"=>21,"Select"=>0,"Rectangle"=>1,"Display"=>2,"Window"=>3,"AudioMP3"=>4,"AudioAAC"=>9,"Webcam"=>10,"AudioOpus"=>13,"AudioWav"=>14,"AudioFlac"=>22,"WindowClient"=>15,"GameWindow"=>17,"PointerDisplay"=>18,"ActiveWindow"=>19,"ActiveWindowClient"=>20,_=>-1};
             var item=new TargetMenuItem(shortcutIndex>=0?TargetMenuCaption(key,shortcutIndex):L.T(key),TargetImage(kind)){Tag=kind,Font=targetMenuHeadingFont,Checked=kind=="WindowClient"?settings.CaptureTarget=="Window"&&settings.CaptureWindowClientOnly:settings.CaptureTarget==kind&&(kind!="Window"||!settings.CaptureWindowClientOnly)};
             if(settings.RecordingTargetPolicy.Length>0)item.Checked=kind==settings.RecordingTargetPolicy;
             if(action is not null)item.Click+=(s,e)=>Try(action);targetMenu.Items.Add(item);return item;
@@ -129,7 +129,7 @@ public sealed partial class MainForm
         }
         Item("target.webcamOnly","Webcam",SelectWebcamOnly);
         var audio=Item("target.audio","Audio");audio.Checked=settings.CaptureTarget=="Audio";
-        foreach(var entry in new[]{("MP3","AudioMP3","target.audioMp3"),("AAC","AudioAAC","target.audioAac"),("Opus","AudioOpus","target.audioOpus"),("PCM","AudioWav","target.audioWav")})
+        foreach(var entry in new[]{("MP3","AudioMP3","target.audioMp3"),("AAC","AudioAAC","target.audioAac"),("Opus","AudioOpus","target.audioOpus"),("FLAC","AudioFlac","target.audioFlac"),("PCM","AudioWav","target.audioWav")})
         {
             string codec=entry.Item1;var child=Item(entry.Item3,entry.Item2,()=>SelectAudioOnly(codec));targetMenu.Items.Remove(child);audio.DropDownItems.Add(child);child.Checked=settings.CaptureTarget=="Audio"&&settings.AudioCodec==codec;
         }
@@ -294,7 +294,7 @@ public sealed partial class MainForm
             if(!game)api.Items.Remove(D3D12GameSource.CaptureApi);
             api.Enabled=idle&&!audio&&!NoRecording&&settings.CaptureTarget is not ("Window" or "GameWindow" or "Webcam");
         }
-        string selected=L.T(settings.CaptureTarget switch{"NoRecording"=>"target.noRecording","Audio"=>settings.AudioCodec switch{"MP3"=>"target.audioMp3","Opus"=>"target.audioOpus","PCM"=>"target.audioWav",_=>"target.audioAac"},"Display"=>"target.display","Window"=>settings.CaptureWindowClientOnly?"target.windowClient":"target.window","Webcam"=>"target.webcamOnly",_=>"target.rectangle"});
+        string selected=L.T(settings.CaptureTarget switch{"NoRecording"=>"target.noRecording","Audio"=>settings.AudioCodec switch{"MP3"=>"target.audioMp3","Opus"=>"target.audioOpus","FLAC"=>"target.audioFlac","PCM"=>"target.audioWav",_=>"target.audioAac"},"Display"=>"target.display","Window"=>settings.CaptureWindowClientOnly?"target.windowClient":"target.window","Webcam"=>"target.webcamOnly",_=>"target.rectangle"});
         if(settings.CaptureTarget=="Display")selected=DisplayName(Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==settings.CaptureDisplay)??Screen.PrimaryScreen!);
         if(settings.CaptureTarget=="Window")selected=L.T(settings.CaptureWindowClientOnly?"target.windowClient":"target.window")+": "+settings.CaptureWindowTitle;
         if(game)selected=L.T("target.gameWindow")+": "+(settings.GameWindowAutoDetect?L.T("capture.game.auto")+(settings.CaptureWindowHandle==0?"":" — "+settings.CaptureWindowTitle):settings.CaptureWindowTitle);

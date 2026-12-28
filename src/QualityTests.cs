@@ -69,6 +69,6 @@ internal static class QualityTests
         foreach(int quality in new[]{0,100})foreach(string mode in new[]{"Range","Fixed"})
         {var s=Config("encode");s.Quality=quality;s.QpMode=mode;await Encode($"CPU-H264-{quality}-{mode}",s,DirectEncoderOptions.Build(s));}
         foreach(int quality in new[]{0,100})foreach(string vendor in new[]{"CPU","AMD"})foreach(string codec in vendor=="CPU"?new[]{"HEVC"}:new[]{"H264","HEVC"})
-        {var s=Config("encoder");s.Quality=quality;s.DirectEncoder=vendor;s.Codec=codec;await Encode($"{vendor}-{codec}-{quality}",s,DirectEncoderOptions.Build(s));}
+        {var s=Config("encoder");s.Quality=quality;s.DirectEncoder=vendor;s.Codec=codec;if(vendor=="AMD")s.Area=new Rectangle(0,0,320,240);await Encode($"{vendor}-{codec}-{quality}",s,DirectEncoderOptions.Build(s));}
     }
 }

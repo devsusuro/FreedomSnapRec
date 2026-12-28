@@ -18,5 +18,3 @@ Capture/save separation applies to both modes. PNG/JPG quality, subsampling and 
 
 **Screenshots during recording**
 While recording with Desktop Duplication, screenshots use a GDI desktop copy to avoid opening a second duplication session on the same monitor. This applies to Normal and Speed priority without changing video capture. Current uncompressed screen pixels are saved directly, so PNG is lossless; JPG keeps the selected quality and subsampling. HDR, protected content and some GPU-only surfaces may differ in color or capture results.
-
-File: screenshot_processing.md

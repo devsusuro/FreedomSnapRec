@@ -31,5 +31,3 @@ See QP control mode help for the supported direct SDR combinations. Range mode u
 **Post-conversion and saving indication**
 With Windows automatic encoder selection, HEVC with a positive keyframe interval may require a fixed-QP CPU conversion and therefore shows Fixed QP for that conversion. Direct GPU displays describe the selected GPU encoder.
 The recording-area border uses the theme’s saving color during finalization.
-
-* File: qp_mode.md

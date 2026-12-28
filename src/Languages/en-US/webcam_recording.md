@@ -10,5 +10,3 @@ Hiding the preview or closing its separate window leaves the recording unchanged
 
 **Find saved files or your camera**
 Click the completion message in the main window to see the saved files. If the camera is missing from the list, use “Refresh device list.”
-
-File: webcam_recording.md

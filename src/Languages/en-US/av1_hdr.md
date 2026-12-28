@@ -30,5 +30,3 @@ Additional SVT-AV1/AMD/rav1e/libaom cases covered combined effects, audio/pause,
 An earlier synthetic benchmark using CPU color conversion measured about 4–6 fps at 1280×720 and 2–3 fps at 1920×1088, including composition, conversion, encoding and finalization. These measurements apply to the CPU conversion path. See the HDR color conversion help for the separate GPU conversion benchmark.
 
 See hdr_recording.md for supported HDR chroma formats and encoder combinations.
-
-File: av1_hdr.md

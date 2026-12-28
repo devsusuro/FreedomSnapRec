@@ -9,6 +9,3 @@ Both GPL builds include x264. The x265 option is disabled if FFmpeg lacks libx26
 
 ** Tested FFmpeg Version **
 During the program's development, it was tested using the **FFmpeg 9.0 GPL (shared/dynamically linked)** version.
-
-
-*File name : ffmpeg_setup.md

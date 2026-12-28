@@ -11,5 +11,3 @@ This can improve compatibility with video editors.
 When the screen stays still, fewer frames are stored, which reduces file size.
 This helps preserve the timing of screen changes. For example, a new frame is created when motion resumes after a pause.
 - Best for footage you mainly play back or archive.
-
-File: video_settings.md

@@ -17,7 +17,7 @@ internal static class TargetTests
         items.OfType<ToolStripMenuItem>().Single(item=>Equals(item.Tag,tag));
     static readonly (string Tag,string Codec,string Caption)[] AudioTargets=[
         ("AudioMP3","MP3","MP3 (.mp3)"),("AudioAAC","AAC","AAC (.m4a)"),
-        ("AudioOpus","Opus","Opus (.ogg)"),("AudioWav","PCM","PCM (.wav)")];
+        ("AudioOpus","Opus","Opus (.ogg)"),("AudioFlac","FLAC","FLAC (.flac)"),("AudioWav","PCM","PCM (.wav)")];
     internal static void Run(string directory)
     {
         Application.ThreadException+=(s,e)=>File.AppendAllText(Path.Combine(directory,"ui-error.txt"),e.Exception.ToString()+"\n");
@@ -27,7 +27,7 @@ internal static class TargetTests
         main.ShowInTaskbar=false;main.Opacity=0;main.Show();Application.DoEvents();
         var inputs=Field<Dictionary<string,Control>>(main,"inputs");
         var settings=Field<Settings>(main,"settings");var menu=Field<ContextMenuStrip>(main,"targetMenu");
-        Check("Target menu entries and icons / default rectangle / four audio formats",()=>
+        Check("Target menu entries and icons / default rectangle / audio formats",()=>
         {
             main.BuildTargetMenu();
             var expected=new[]{"Select","Rectangle","Display","Window","WindowClient","PointerDisplay","ActiveWindow","ActiveWindowClient","GameWindow","Webcam","Audio"};

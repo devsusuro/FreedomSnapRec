@@ -95,7 +95,7 @@ public sealed partial class MainForm
             ((CheckBox)inputs["Drawing"]).Checked=draft.DrawingEnabled;
             ((CheckBox)inputs["TextOverlay"]).Checked=draft.TextOverlayEnabled;
             Combo("AudioCodec",draft.AudioCodec);Combo("SampleRate",draft.SampleRate.ToString());Combo("Channels",AudioChannelLayout.Choice(draft.Channels));
-            var bitrate=(ComboBox)inputs["Bitrate"];bitrate.Items.Clear();bitrate.Items.AddRange(AudioEncodingOptions.BitrateChoices(draft.AudioCodec));Combo("Bitrate",draft.Bitrate.ToString());
+            loweredBitrate=null;var bitrate=(ComboBox)inputs["Bitrate"];bitrate.Items.Clear();bitrate.Items.AddRange(AudioEncodingOptions.BitrateChoices(draft.AudioCodec));Combo("Bitrate",draft.Bitrate.ToString());
             foreach(var (key,id) in new[]{("OutputDevice",draft.OutputDevice),("InputDevice",draft.InputDevice)})
             {
                 var box=(ComboBox)inputs[key];var device=box.Items.Cast<Device>().FirstOrDefault(d=>d.Id==id);if(device is null){device=new Device(id,L.T("recPresets.unavailableDevice",id));box.Items.Add(device);}box.SelectedItem=device;

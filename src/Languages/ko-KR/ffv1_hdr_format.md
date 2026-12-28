@@ -12,5 +12,3 @@ FFV1은 색 변환을 마친 픽셀을 무손실로 저장합니다. FP16 scRGB 
 
 **FP16 scRGB 값 보존 (시험 기능)**  
 검사를 통과한 NVIDIA Vulkan GPU에서 선택할 수 있습니다. PQ 변환과 10비트 양자화를 건너뛰며, 웹캠이나 그리기를 포함하면 합성 후의 FP16 RGB 값을 저장합니다.
-
-ffv1_hdr_format.md

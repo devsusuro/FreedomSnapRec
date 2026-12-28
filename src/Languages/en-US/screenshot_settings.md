@@ -18,5 +18,3 @@ In Normal mode, if the first frame contains only pointer information, the app wa
 **Specific-window screenshots**
 
 SnapRec requests an image using the selected window's handle. It targets that window even when another window is in front and uses its current bounds if it moves. If the target app does not support direct window capture, SnapRec tries WGC window capture without switching to monitor capture. Minimized, closed, or protected windows may not be captured.
-
-File: screenshot_settings.md

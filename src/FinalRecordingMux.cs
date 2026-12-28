@@ -17,7 +17,15 @@ internal sealed class FinalRecordingMux
         @"(?:^|[\r\n])[ \t]*(?:\[[^\]\r\n]* @ (?:0x)?[0-9a-f]+\][ \t]*)*\[(?:error|fatal|panic)\](?:[ \t\r\n]|$)",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
 
-    internal static bool ReportedFailure(string log)=>ErrorLevel.IsMatch(log);
+    // FLAC has no native number for layouts such as 2.1. FFmpeg reports that as
+    // an error, then stores the correct speaker mask in a tag of the finished file.
+    // Runs that log errors only have no level tag. Repeats follow on their own line.
+    static readonly Regex FlacLayoutNotice=new(
+        @"(?:^|[\r\n])[ \t]*\[flac @ (?:0x)?[0-9a-f]+\][ \t]*(?:\[error\][ \t]*)?Channel layout not supported by Flac, output stream will have incorrect channel layout\.(?:\r?\n[ \t]*Last message repeated [0-9]+ times)?",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
+
+    static string WithoutFlacNotice(string log)=>FlacLayoutNotice.Replace(log,"\n");
+    internal static bool ReportedFailure(string log)=>ErrorLevel.IsMatch(WithoutFlacNotice(log));
 
     // For -v error probes, even untagged stderr is significant.
     internal static bool FailedErrorOnly(int code,string log)=>code!=0||!string.IsNullOrWhiteSpace(log);
@@ -28,7 +36,7 @@ internal sealed class FinalRecordingMux
         bool errorsOnly=recordLog is null;
         var result=await Run(["-loglevel",errorsOnly?"error":"level+info","-xerror",..arguments]).ConfigureAwait(false);
         recordLog?.Invoke(result.Log);
-        if(errorsOnly?FailedErrorOnly(result.Code,result.Log):result.Code!=0||ReportedFailure(result.Log))
+        if(errorsOnly?FailedErrorOnly(result.Code,WithoutFlacNotice(result.Log)):result.Code!=0||ReportedFailure(result.Log))
             throw new IOException(result.Log);
     }
 

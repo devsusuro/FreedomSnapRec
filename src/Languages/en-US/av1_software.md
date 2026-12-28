@@ -15,5 +15,3 @@ The same quality number can produce different image quality and file sizes acros
 **libaom-av1: Playback caution with some players**
 Seeking problems were observed in some players with videos recorded using libaom-av1 with MP4, fixed FPS, and automatic keyframes (0) in November 2026. Tests also confirmed normal seeking in the affected player after remuxing the same video data into MKV or adding periodic keyframes.
 The affected video played correctly in other players.
-
-File: av1_software.md

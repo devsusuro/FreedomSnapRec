@@ -63,6 +63,7 @@ internal static class DirectEncoderOptions
     }
     internal static async Task Check(Settings s)
     {
+        AmdHevcSize.Check(s);
         if(s.Codec=="AV1"){await Av1Inspection.Probe(s,Build(s)).ConfigureAwait(false);return;}
         bool fixedZero=QpRangeOptions.FixedZero(s);
         if(H265AdvancedOptions.Explicit(s)||s.Codec=="HEVC"&&fixedZero)

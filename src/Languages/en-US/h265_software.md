@@ -9,5 +9,3 @@ An encoding-speed preset is available in Advanced options.
 Applies to direct CPU(SW) H265 recording. Windows automatic selection also uses this software encoder when a specified keyframe interval requires conversion after recording, retaining the existing 4:2:0, 8-bit output. This selection is unused and disabled for direct GPU recording or automatic selection without conversion.
 
 Explicitly saved selections are retained. Initialization failure does not trigger an automatic switch to another encoder.
-
-File: h265_software.md

@@ -32,7 +32,7 @@ public sealed partial class MainForm
         var discovery=ffv1GpuDiscovery;
         if(discovery?.IsCompletedSuccessfully!=true||discovery.Result.Length==0)
         {
-            if(discovery?.IsCompletedSuccessfully==true&&settings.Ffv1VulkanDevice.Length>0)
+            if(settings.Ffv1VulkanDevice.Length>0&&(discovery?.IsCompleted==true||!GpuEncoderSelectable("Vulkan")))
                 return [cpu,MissingVulkanChoice()];
             return [cpu,new("Vulkan",L.T("encoder.vulkan"))];
         }
@@ -68,7 +68,7 @@ public sealed partial class MainForm
     }
 
     EncoderChoice MissingVulkanChoice()=>new("Vulkan",
-        L.T("ffv1.vulkanUnavailableChoice",settings.Ffv1VulkanDevice.Split('|')[0]),settings.Ffv1VulkanDevice);
+        L.T("ffv1.vulkanUnavailableChoice",settings.Ffv1VulkanDevice.Split('|')[0]),settings.Ffv1VulkanDevice,Available:false);
 
     async void StartFfv1GpuDiscovery(bool force=false)
     {
@@ -99,6 +99,29 @@ public sealed partial class MainForm
         }
     }
 
+    async Task PrepareVulkanDeviceForRecording()
+    {
+        var key=settings.Ffv1VulkanDevice;
+        var prior=ffv1GpuDiscovery;
+        // Check DXGI on REC even if a Windows notification was missed. Share a refresh
+        // already started by the timer, including the Vulkan query it started.
+        bool verified=await RefreshGpuInventoryAsync();
+        if(closingMain||Disposing||IsDisposed)return;
+        if(prior==ffv1GpuDiscovery)
+        {
+            bool missing=prior?.IsCompletedSuccessfully==true&&!prior.Result.Any(d=>d.Key==key);
+            // A failed DXGI read cannot certify an old index. Recheck Vulkan itself.
+            StartFfv1GpuDiscovery(force:missing||!verified);
+        }
+        var current=ffv1GpuDiscovery;
+        if(current is null||!(await current).Any(d=>d.Key==key))
+            throw new IOException(L.T("ffv1.vulkanMissing",key.Split('|')[0]));
+        if(gpuChangePending&&!await RefreshGpuInventoryAsync())throw new IOException(L.T("encoder.deviceDetecting"));
+        if(current!=ffv1GpuDiscovery||!Ffv1VulkanDevices.IsCurrent(settings,current)||settings.Ffv1VulkanDevice!=key)
+            throw new IOException(L.T("encoder.deviceDetecting"));
+        if(FailedFfv1Device)throw new InvalidOperationException(L.T("ffv1.vulkanProbeFailed",CurrentDirectEncoder));
+    }
+
     async Task<bool> CheckFfv1DeviceAsync(Task<Ffv1VulkanDevices.Device[]> discovery,Settings current,Ffv1VulkanDevices.Device device)
     {
         bool CurrentRun()=>!IsDisposed&&!Disposing&&ffv1GpuDiscovery==discovery;
@@ -109,7 +132,7 @@ public sealed partial class MainForm
         probe.CaptureTarget="Rectangle";probe.Area=new(0,0,320,240);probe.Fps=30;probe.FixedFps=true;
         probe.Ffv1VulkanDevice=device.Key;probe.Ffv1Hdr=false;probe.Ffv1Slices=0;
         probe.Ffv1Coder=1;probe.Ffv1Context=0;probe.Ffv1Crc=true;probe.Ffv1GpuAsyncDepth=2;
-        try{await DirectEncoderOptions.Check(probe);}
+        try{await Task.Run(()=>DirectEncoderOptions.Check(probe));}
         catch(InvalidOperationException error)
         {
             if(!CurrentRun())return false;
@@ -137,6 +160,9 @@ public sealed partial class MainForm
     {
         var box=(AppComboBox)inputs["DirectEncoder"];
         box.ItemEnabled=item=>item is EncoderChoice choice&&choice.Available&&GpuEncoderSelectable(choice.Id);
+        box.KeepUnavailableSelection=item=>item is EncoderChoice {Id:"Vulkan"} choice&&
+            settings.Ffv1Encoder=="Vulkan"&&settings.Ffv1VulkanDevice.Length>0&&
+            (choice.DeviceKey is null||choice.DeviceKey==settings.Ffv1VulkanDevice);
         bool ffv1=S("Codec")=="FFV1";
         string set=ffv1?"FFV1":"Standard";
         var current=box.SelectedItem as EncoderChoice;
@@ -154,7 +180,7 @@ public sealed partial class MainForm
         else if(encoderChoiceSet!="FFV1")standardEncoderChoice=selected=="Vulkan"?"CPU":selected;
 
         string target=ffv1?Ffv1VulkanOptions.NormalizeEncoder(settings.Ffv1Encoder):standardEncoderChoice;
-        if(!GpuEncoderSelectable(target)&&!TargetBusy&&(ffv1||!GpuInventoryVendorMatches(target,settings.DirectGpuDevice)))target="CPU";
+        if(!GpuEncoderSelectable(target)&&!TargetBusy&&(ffv1?settings.Ffv1VulkanDevice.Length==0:!GpuInventoryVendorMatches(target,settings.DirectGpuDevice)))target="CPU";
         encoderChoiceSet=set;
         var choices=DirectEncoderChoices(ffv1);
         var desired=FindDirectEncoder(choices,target);

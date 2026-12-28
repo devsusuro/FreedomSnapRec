@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$RuntimePath=(Join-Path $PSScriptRoot '..\FreedomSnapRec'),
     [string]$OutputPath=(Join-Path $PSScriptRoot '..\FreedomSnapRecPublication\FreedomSnapRec-NoFFmpeg.zip'),
     [switch]$SelfContained

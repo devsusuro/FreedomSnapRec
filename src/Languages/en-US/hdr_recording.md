@@ -127,5 +127,3 @@ Choose a supported chroma format in Advanced encoder options. HDR and SDR chroma
 These choices apply to PQ, HLG and HDR10+ output supported by the selected combination. 4:2:2 and 4:4:4 retain finer color boundaries but may increase file size and processing cost. Player and hardware decoder support varies. Use 4:2:0 when broad HDR10 device playback compatibility matters. Color reproduction on a physical HDR monitor remains unverified.
 
 The profile follows the chosen chroma format automatically. NVIDIA H.264 fixed QP 0 uses 4:4:4 while preserving the normal HDR chroma preference.
-
-File: hdr_recording.md

@@ -268,6 +268,22 @@ internal static class LiveAudioTests
             var done=new TaskCompletionSource<(bool,string)>(TaskCreationOptions.RunContinuationsAsynchronously);session.Completed+=(ok,text)=>done.TrySetResult((ok,text));session.Start();using var ct=new CancellationTokenSource();var feed=Feed(captured!,1,ct.Token);await Task.Delay(1100);ct.Cancel();await feed;session.Stop();var result=await done.Task.WaitAsync(TimeSpan.FromSeconds(25));if(!result.Item1)throw new Exception(result.Item2);
             string file=Directory.GetFiles(s.OutputFolder,"*."+container).Single(f=>!f.Contains(".source."));if((await Streams(file)).Length!=2)throw new Exception("Missing streams");HasTone(await Decode(file),440);if(!session.FinalizationLog.Contains("(copy)"))throw new Exception("Audio re-encoded");
         })));
+        Check("Live audio pipes admit only this Windows account and FFmpeg still connects to both",()=>Pump(Task.Run(async()=>
+        {
+            var s=Config("pipe-security");Directory.CreateDirectory(s.OutputFolder);string output=Path.Combine(s.OutputFolder,"rec.source.audio.mka");
+            using var live=new LiveAudioEncoder(s,output,Formats);
+            var pipes=(System.IO.Pipes.NamedPipeServerStream[])typeof(LiveAudioEncoder).GetField("pipes",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(live)!;
+            var owner=System.Security.Principal.WindowsIdentity.GetCurrent().Owner!;
+            foreach(var pipe in pipes)
+            {
+                var security=System.IO.Pipes.PipesAclExtensions.GetAccessControl(pipe);
+                var rules=security.GetAccessRules(true,false,typeof(System.Security.Principal.SecurityIdentifier));
+                if(rules.Count!=1||rules[0]?.IdentityReference.Equals(owner)!=true)
+                    throw new Exception("Pipe access: "+security.GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access));
+            }
+            for(int n=0;n<50;n++){for(int i=0;i<Formats.Length;i++){byte[] tone=Tone(Formats[i],i==0?440:880,n);live.Enqueue(i,tone,tone.Length);}await Task.Delay(10);}
+            await live.CompleteAsync();HasTone(await Decode(output),440);
+        })));
         Check("Failed live encoder automatically stops direct video and retains source files",()=>Pump(Task.Run(async()=>
         {
             var s=Config("encoder-failure");AudioCaptureSession? captured=null;

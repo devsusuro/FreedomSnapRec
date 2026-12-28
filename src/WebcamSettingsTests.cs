@@ -22,6 +22,7 @@ internal static class WebcamSettingsTests
         Check("Catalog parsing and exact input options",()=>
         {
             var devices=WebcamCatalog.ParseDevices("[dshow] \"camera name\" (video)\n[dshow] Alternative name \"stable-id\"\n[dshow] \"mic\" (audio)\n[dshow] Alternative name \"microphone-id\"");if(devices.Length!=1||devices[0].Id!="stable-id")throw new Exception("Device parser");
+            devices=WebcamCatalog.ParseDevices("[dshow] \"camera\" (video)\n[dshow] Alternative name \"camera-id\"\n[dshow] \"idle\" (none)\n[dshow] Alternative name \"idle-id\"\n[dshow] \"card\" (audio, video)\n[dshow] Alternative name \"card-id\"");if(!devices.Select(d=>d.Id).SequenceEqual(new[]{"camera-id","card-id"}))throw new Exception("Untyped or combined device parser");
             var formats=WebcamCatalog.ParseFormats("vcodec=mjpeg min s=1280x720 fps=30 max s=1280x720 fps=30\nvcodec=mjpeg min s=1280x720 fps=30 max s=1280x720 fps=30\npixel_format=yuyv422 min s=640x480 fps=15 max s=640x480 fps=30");if(formats.Length!=3)throw new Exception("Format parser");
             var args=new List<string>();WebcamCatalog.AddInputOptions(args,formats[0]);if(!args.SequenceEqual(new[]{"-video_size","1280x720","-framerate","30","-vcodec","mjpeg"}))throw new Exception("Input options");
             var r=new Rectangle(0,0,400,200);if(WebcamCanvas.OverlayBounds(r,"BottomRight",30)!=new Rectangle(280,140,120,60)||WebcamCanvas.OverlayBounds(r,"TopLeft",30).Location!=Point.Empty)throw new Exception("Overlay positions");
