@@ -51,7 +51,7 @@ internal static class WebcamLivePreviewTests
         }));
         Pump(Check("New shortcut assignments resolve preview key collisions",()=>
         {
-            var s=Config("key-collision");using var main=new MainForm(s,preview:true);main.ShortcutNotice=_=>{};main.CommitShortcut("StartKey","Ctrl+Tab");if(s.WebcamPreviewKey!="Ctrl+Tab"||s.StartKey=="Ctrl+Tab")throw new Exception("Existing preview key was overwritten");s.StartKey="Ctrl+Alt+F12";var draft=EncoderSettingsForm.ResolveShortcutDraft(s,new Dictionary<string,string>{{"WebcamPreviewKey",s.StartKey}});if(draft.Values["WebcamPreviewKey"]!="Ctrl+Tab"||!draft.Conflicts.Contains("StartKey"))throw new Exception("Existing main key was overwritten");return Task.CompletedTask;
+            var s=Config("key-collision");s.WebcamPreviewKey="Ctrl+Tab";using var main=new MainForm(s,preview:true);main.ShortcutNotice=_=>{};main.CommitShortcut("StartKey","Ctrl+Tab");if(s.WebcamPreviewKey!="Ctrl+Tab"||s.StartKey=="Ctrl+Tab")throw new Exception("Existing preview key was overwritten");s.StartKey="Ctrl+Alt+F12";var draft=EncoderSettingsForm.ResolveShortcutDraft(s,new Dictionary<string,string>{{"WebcamPreviewKey",s.StartKey}});if(draft.Values["WebcamPreviewKey"]!="Ctrl+Tab"||!draft.Conflicts.Contains("StartKey"))throw new Exception("Existing main key was overwritten");return Task.CompletedTask;
         }));
         Pump(Check("Idle hide releases camera / reconfigure never overlaps devices / suspend releases",async()=>
         {

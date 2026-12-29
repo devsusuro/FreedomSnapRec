@@ -15,7 +15,7 @@ internal static class WebcamSettingsTests
         Settings Config(string n)=>new(Path.Combine(directory,n+".ini"));
         Check("Defaults / INI roundtrip / canceled edits",()=>
         {
-            var s=Config("roundtrip");if(s.WebcamSize!=30||s.WebcamPreviewKey!="Ctrl+Tab"||!s.WebcamShowPreview||s.WebcamSaveMode!="Overlay")throw new Exception("Defaults");
+            var s=Config("roundtrip");if(s.WebcamSize!=30||s.WebcamPreviewKey!=""||!s.WebcamShowPreview||s.WebcamSaveMode!="Overlay")throw new Exception("Defaults");
             var options=new WebcamOptions("device-id","pixel_format|yuyv422|640|480|30","Separate","TopLeft",45,false,"Alt+F11");options.Apply(s);s.Save();var loaded=new Settings(s.ConfigPath);if(WebcamOptions.From(loaded)!=options)throw new Exception("Roundtrip");
             using(var form=new EncoderSettingsForm(s)){form.WebcamScale.Value=80;form.WebcamSeparate.Checked=false;form.WebcamPreviewKey.SetShortcut("Ctrl+F10");}if(WebcamOptions.From(s)!=options)throw new Exception("Cancel modified settings");
         });
@@ -39,7 +39,7 @@ internal static class WebcamSettingsTests
         });
         foreach(string code in new[]{"ko-KR","en-US"})Check(code+": live webcam settings layout / resize / local preview shortcut / saving / reopen",()=>
         {
-            L.Load(code);var s=Config("ui-"+code);s.Language=code;using var form=new EncoderSettingsForm(s);form.Show();Application.DoEvents();int originalWidth=form.Width;form.Tabs.SelectedIndex=2;
+            L.Load(code);var s=Config("ui-"+code);s.Language=code;s.WebcamPreviewKey="Ctrl+Tab";using var form=new EncoderSettingsForm(s);form.Show();Application.DoEvents();int originalWidth=form.Width;form.Tabs.SelectedIndex=2;
             PumpUntil(()=>form.WebcamFormatList.Enabled&&form.WebcamFormatList.Items.Count>1);
             var canvas=(WebcamCanvas)typeof(EncoderSettingsForm).GetField("webcamCanvas",Flags)!.GetValue(form)!;
             try{PumpUntil(()=>canvas.Status.Length==0&&typeof(WebcamCanvas).GetField("image",Flags)!.GetValue(canvas)!=null);}catch(Exception error){throw new Exception("Preview status: "+canvas.Status+" / "+((Label)typeof(EncoderSettingsForm).GetField("webcamStatus",Flags)!.GetValue(form)!).Text,error);}

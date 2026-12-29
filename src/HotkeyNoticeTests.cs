@@ -57,7 +57,7 @@ internal static class HotkeyNoticeTests
             results.Add(new{name,passed=error is null&&threadErrors.Length==0,error,threadErrors});
             File.WriteAllText(Path.Combine(directory,"hotkey-notice-results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));
         }
-        Settings Config(string name){var value=new Settings(Path.Combine(directory,name+".ini")){AllowOverlappingHotkeys=false,ToolsFolder=Path.GetFullPath("outputs/FreedomSnapRec/tools")};foreach(string key in Settings.GlobalHotkeyFields)typeof(Settings).GetField(key)!.SetValue(value,"");return value;}
+        Settings Config(string name){var value=new Settings(Path.Combine(directory,name+".ini")){AllowOverlappingHotkeys=false,PassGlobalHotkeys=false,ToolsFolder=Path.GetFullPath("outputs/FreedomSnapRec/tools")};foreach(string key in Settings.GlobalHotkeyFields)typeof(Settings).GetField(key)!.SetValue(value,"");return value;}
         Check("Only assigned shortcut values are bold through capture, clear and parent font changes",()=>{
             using var regular=new Font(SystemFonts.MessageBoxFont!.FontFamily,12,FontStyle.Regular);
             using var changed=new Font(regular.FontFamily,14,FontStyle.Italic);
@@ -268,7 +268,7 @@ internal static class HotkeyNoticeTests
         Check("The preview shortcuts can share one binding while unrelated shortcuts still conflict",()=>
         {
             var defaults=new Settings(Path.Combine(directory,"shared-defaults.ini"));
-            if(defaults.WebcamPreviewKey!="Ctrl+Tab"||defaults.MousePreviewKey!="Ctrl+Tab")throw new Exception("Shared defaults");
+            if(defaults.WebcamPreviewKey!=""||defaults.MousePreviewKey!="")throw new Exception("Shared defaults");
             var settings=Config("shared-preview");settings.WebcamPreviewKey="Ctrl+Tab";
             using var main=new MainForm(settings,preview:true);
             main.Show();Pump(40);

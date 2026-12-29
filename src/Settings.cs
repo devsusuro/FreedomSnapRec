@@ -21,7 +21,7 @@ public sealed partial class Settings
     public bool TextOverlayEnabled,TextOverlayShowPreview=true;
     public string TextPreviewKey="",TextOverlayToggleKey="",LocalTextOverlayToggleKey="F7";
     public MouseEffectOptions MouseEffects=new();
-    internal const string DefaultOverlayPreviewKey="Ctrl+Tab";
+    internal const string DefaultOverlayPreviewKey="";
     public string MousePreviewKey=DefaultOverlayPreviewKey;
     public bool MouseShowEffects=true;
     public string Language="ko-KR";
@@ -70,7 +70,7 @@ public sealed partial class Settings
     public int ScreenshotQueueMemoryMB=DefaultScreenshotQueueMemoryMB;
     public int ScreenshotQuality=90,ScreenshotSubsampling=444;
     public bool ScreenshotJpegli=true;public int ScreenshotDct=0,ScreenshotSmoothing=0;
-    public string ScreenshotKey="Alt+2";
+    public string ScreenshotKey="";
     public int AutoCropColorTolerance=12,AutoCropMinimumPercent=50;
     public bool ScreenshotSoundEnabled,ScreenshotCursor;
     public string ScreenshotSoundFile=@".\sound\shutter2.wav";

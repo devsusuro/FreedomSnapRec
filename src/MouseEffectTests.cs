@@ -51,13 +51,13 @@ internal static class MouseEffectTests
         });
         Check("Recording source excludes the native cursor only for custom composition",()=>
         {
-            var s=new Settings(Path.Combine(root,"defaults.ini"));if(s.MouseEffects.Required||s.MousePreviewKey!="Ctrl+Tab"||!s.MouseShowEffects)throw new Exception("Defaults");
+            var s=new Settings(Path.Combine(root,"defaults.ini"));if(s.MouseEffects.Required||s.MousePreviewKey!=""||!s.MouseShowEffects)throw new Exception("Defaults");
             // A clean default leaves existing native paths unchanged.
             if(new MouseEffectOptions(CursorPercent:150).Required!=true||new MouseEffectOptions(Left:new(true)).Required!=true)throw new Exception("Activation");
         });
         Check("Main shortcut order, immediate collisions, dispatcher and registration failure colors",()=>
         {
-            var s=new Settings(Path.Combine(root,"keys.ini"));using var main=new MainForm(s,preview:true);var inputs=Field<Dictionary<string,Control>>(main,"inputs");var panel=Field<FlowLayoutPanel>(main,"panel");
+            var s=new Settings(Path.Combine(root,"keys.ini")){WebcamPreviewKey="Ctrl+Tab",MousePreviewKey="Ctrl+Tab"};using var main=new MainForm(s,preview:true);var inputs=Field<Dictionary<string,Control>>(main,"inputs");var panel=Field<FlowLayoutPanel>(main,"panel");
             int hide=panel.Controls.GetChildIndex(inputs["HideKey"].Parent!),webcam=panel.Controls.GetChildIndex(inputs["WebcamPreviewKey"].Parent!),mouse=panel.Controls.GetChildIndex(inputs["MousePreviewKey"].Parent!);if(webcam!=hide+1||mouse!=webcam+1)throw new Exception("Order");
             main.ShortcutNotice=_=>{};main.CommitShortcut("StartKey","Ctrl+Tab");if(s.StartKey=="Ctrl+Tab"||s.MousePreviewKey!="Ctrl+Tab")throw new Exception("Recording shortcut displaced the preview key");
             main.CommitShortcut("MousePreviewKey","Alt+M");main.CommitShortcut("WebcamPreviewKey","Alt+M");if(s.MousePreviewKey!="Alt+M"||s.WebcamPreviewKey!="Alt+M")throw new Exception("Shared preview key");
@@ -68,7 +68,7 @@ internal static class MouseEffectTests
         });
         Check("Mouse settings UI, independent editing, save and cancel",()=>
         {
-            var s=new Settings(Path.Combine(root,"ui.ini"));using(var form=new EncoderSettingsForm(s))
+            var s=new Settings(Path.Combine(root,"ui.ini")){MousePreviewKey="Ctrl+Tab"};using(var form=new EncoderSettingsForm(s))
             {
                 form.Show();form.Tabs.SelectedIndex=3;Application.DoEvents();if(form.Tabs.SelectedTab!.Name!="mouseTab"||form.MousePreviewKey.Value!="Ctrl+Tab")throw new Exception("Tab/key");
                 form.MouseEditor.LoadOptions(new(CursorPercent:200,Highlight:true,Left:new(true,Red:15,Green:35,Blue:220)));form.MousePreviewKey.SetShortcut("Alt+M");

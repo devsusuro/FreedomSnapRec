@@ -1,6 +1,6 @@
 **(You can also set the shortcut near the bottom of the main window.)**
 
-Ctrl+Tab is the default shortcut for both webcam and text display and mouse effects display. Pressing their shared shortcut once toggles both settings.
+No shortcut is assigned by default for webcam and text display or mouse effects display. If you assign the same shortcut to both, pressing it once toggles both settings.
 
 The buttons at the top of the Webcam, Mouse, Text, FPS Display, and Drawing settings tabs mirror the recording controls in the main window.
 

@@ -112,10 +112,10 @@ internal static class ScreenshotTests
                 L.Load(code);if(L.T("names.exhausted")=="names.exhausted")throw new Exception("Missing error translation");
             }
         });
-        Check("Defaults Alt+1/Alt+2 / existing shortcut preserved / screenshot INI persistence",()=>
+        Check("Defaults Alt+1/none / existing shortcut preserved / screenshot INI persistence",()=>
         {
-            var path=Path.Combine(directory,"defaults.ini");var s=new Settings(path);if(s.StartKey!="Alt+1"||s.ScreenshotKey!="Alt+2"||s.ScreenshotFormat!="PNG"||s.ScreenshotQuality!=90||s.ScreenshotSubsampling!=444)throw new Exception("Defaults");
-            File.WriteAllText(path,"[Hotkeys]\nStartKey=Ctrl+9\n");s=new Settings(path);if(s.StartKey!="Ctrl+9"||s.ScreenshotKey!="Alt+2")throw new Exception("Existing shortcut overwritten");
+            var path=Path.Combine(directory,"defaults.ini");var s=new Settings(path);if(s.StartKey!="Alt+1"||s.ScreenshotKey!=""||s.ScreenshotFormat!="PNG"||s.ScreenshotQuality!=90||s.ScreenshotSubsampling!=444)throw new Exception("Defaults");
+            File.WriteAllText(path,"[Hotkeys]\nStartKey=Ctrl+9\n");s=new Settings(path);if(s.StartKey!="Ctrl+9"||s.ScreenshotKey!="")throw new Exception("Existing shortcut overwritten");
             s.ScreenshotKey="Ctrl+Alt+F8";s.ScreenshotFormat="JPG";s.ScreenshotQuality=73;s.ScreenshotSubsampling=420;s.Save();var read=new Settings(path);if(read.ScreenshotKey!="Ctrl+Alt+F8"||read.ScreenshotQuality!=73||read.ScreenshotFormat!="JPG"||read.ScreenshotSubsampling!=420)throw new Exception("INI");
         });
         Check("Opaque lossless PNG / odd dimensions / no interlace / unicode folder / no FFmpeg",()=>
